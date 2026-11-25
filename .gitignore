@@ -1,0 +1,17 @@
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editors
+.vscode/
+.idea/
+*.swp
+
+# Node (not used, but harmless)
+node_modules/
+
+# Local QA captures and scratch build variants
+qa/
+_*.html
+_*.png

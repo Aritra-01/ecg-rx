@@ -160,6 +160,40 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .labnav a{font-size:13px;text-decoration:none;color:var(--muted);border:1.5px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 11px;line-height:1.2}
 .labnav a:hover{border-color:var(--muted);color:var(--ink)}
 .labnav a[aria-current="page"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+
+/* ================= ECG RX polish layer ================= */
+*{-webkit-tap-highlight-color:transparent}
+body{transition:background .35s ease,color .35s ease}
+.panel{transition:transform .28s cubic-bezier(.2,.7,.3,1),box-shadow .28s ease,border-color .28s ease}
+@media (hover:hover) and (pointer:fine){
+  .panel:hover{transform:translateY(-2px);box-shadow:0 20px 44px -26px rgba(0,0,0,.5);border-color:color-mix(in srgb,var(--muted) 42%,var(--line))}
+}
+.chip{transition:background .18s ease,border-color .18s ease,color .18s ease,transform .12s ease,box-shadow .2s ease}
+.chip:active{transform:scale(.96)}
+.chip[aria-pressed="true"]{box-shadow:0 8px 18px -12px rgba(0,0,0,.75)}
+.play,.tog,.seg button,.flowbtn{transition:background .18s,border-color .18s,color .18s,transform .12s,box-shadow .2s}
+.play:active,.tog:active,.seg button:active,.flowbtn:active{transform:scale(.97)}
+.play{box-shadow:0 12px 26px -16px var(--accent)}
+#pcg{filter:drop-shadow(0 0 2px color-mix(in srgb,var(--trace) 45%,transparent))}
+@keyframes rxRise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.rx-in{animation:rxRise .55s cubic-bezier(.2,.7,.3,1) both}
+@keyframes rxFlash{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 48%,transparent)}100%{box-shadow:0 0 0 15px transparent}}
+.rx-flash{animation:rxFlash .65s ease-out}
+@keyframes rxPulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 55%,transparent)}72%{box-shadow:0 0 0 9px transparent}100%{box-shadow:0 0 0 0 transparent}}
+.rx-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 15px;font-size:13px;color:var(--muted)}
+.rx-live{display:inline-flex;align-items:center;gap:7px;font-weight:700;color:var(--ink);font-size:13px}
+.rx-live i{width:8px;height:8px;border-radius:50%;background:var(--accent);animation:rxPulse 1s ease-out infinite}
+.rx-live.idle i{animation:none;background:var(--muted);opacity:.55}
+.rx-sep{width:1px;height:18px;background:var(--line);display:none}
+@media(min-width:700px){.rx-sep{display:block}}
+.rx-hint{display:none}
+@media(min-width:900px){.rx-hint{display:inline}}
+.rx-hint kbd{font:inherit;font-size:11px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 5px;background:var(--surface2);color:var(--ink)}
+.rx-bar .spacer{flex:1}
+@media (prefers-reduced-motion: reduce){
+  .rx-in,.rx-live i,.rx-flash{animation:none!important}
+  .panel:hover{transform:none}
+}
 </style>
 </head>
 <body>
@@ -168,6 +202,14 @@ input[type=range]{width:100%;accent-color:var(--accent)}
     <h1>Heart Murmur Lab</h1>
     <p class="sub">Choose a condition and press Listen. The valves, the abnormal blood flow and the sound trace all move in time with what you hear.</p>
   </header>
+
+  <div class="rx-bar">
+    <span class="rx-live idle" id="rxStateWrap"><i></i><b id="rxState">Ready</b></span>
+    <span class="rx-sep"></span>
+    <span class="rx-hint"><kbd>Space</kbd> listen &nbsp;·&nbsp; <kbd>←</kbd><kbd>→</kbd> condition</span>
+    <span class="spacer"></span>
+    <span id="rxBpmWrap"><b id="rxBpm">68</b>&nbsp;bpm</span>
+  </div>
 
   <nav class="labnav" aria-label="ECG RX labs">
     <span class="labbrand">ECG RX</span>
@@ -811,6 +853,64 @@ setCond('normal');resetClock();
 new ResizeObserver(()=>drawPCG()).observe($('#pcg'));
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>drawPCG());
 requestAnimationFrame(frame);
+</script>
+<script>
+/* ================= ECG RX interaction layer ================= */
+(function(){
+  const q=(s,d=document)=>d.querySelector(s), qa=(s,d=document)=>[...d.querySelectorAll(s)];
+
+  [...qa('.panel'),q('.rx-bar')].filter(Boolean).forEach((el,i)=>{
+    el.classList.add('rx-in'); el.style.animationDelay=(i*55)+'ms';
+  });
+
+  function syncState(){
+    const w=q('#rxStateWrap'), s=q('#rxState');
+    const on = (typeof playing!=='undefined') && playing;
+    if(s) s.textContent = on ? 'Listening' : 'Ready';
+    if(w) w.classList.toggle('idle',!on);
+    const dot=w&&w.querySelector('i');
+    if(dot) dot.style.animationDuration=Math.max(.34,60/Math.max(30,Math.min(200,S.hr||68)))+'s';
+    const b=q('#rxBpm'); if(b) b.textContent=S.hr||68;
+  }
+
+  const load=setCond;
+  setCond=function(id){
+    load(id);
+    try{history.replaceState(null,'','#'+id);}catch(e){}
+    syncState();
+    const p=q('.heartcard'); if(p){p.classList.remove('rx-flash');void p.offsetWidth;p.classList.add('rx-flash');}
+  };
+
+  const play=$('#play');
+  if(play) play.addEventListener('click',()=>setTimeout(syncState,0));
+  const hr=$('#hr');
+  if(hr) hr.addEventListener('input',()=>setTimeout(syncState,0));
+
+  document.addEventListener('keydown',e=>{
+    const t=e.target||{};
+    if(/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName||'')) return;
+    if(e.metaKey||e.ctrlKey||e.altKey) return;
+    if(e.key===' '){
+      if((t.tagName||'')==='BUTTON') return;
+      e.preventDefault(); play.click(); return;
+    }
+    if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
+      const ids=CONDS.map(c=>c.id), i=ids.indexOf(S.cond.id);
+      const n=(i+(e.key==='ArrowRight'?1:-1)+ids.length)%ids.length;
+      e.preventDefault(); setCond(ids[n]);
+    }
+  });
+
+  const h=(location.hash||'').slice(1);
+  if(h&&CONDS.some(c=>c.id===h)) setCond(h);
+  syncState();
+  if(!location.hash){ try{history.replaceState(null,'','#'+S.cond.id);}catch(e){} }
+
+  window.addEventListener('hashchange',()=>{
+    const id=(location.hash||'').slice(1);
+    if(id&&CONDS.some(c=>c.id===id)&&S.cond.id!==id) setCond(id);
+  });
+})();
 </script>
 </body>
 </html>

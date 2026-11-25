@@ -121,6 +121,42 @@ button:focus-visible{outline:3px solid var(--hl);outline-offset:2px}
 .labnav a{font-size:13px;text-decoration:none;color:var(--muted);border:1.5px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 11px;line-height:1.2}
 .labnav a:hover{border-color:var(--muted);color:var(--ink)}
 .labnav a[aria-current="page"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+
+/* ================= ECG RX polish layer ================= */
+*{-webkit-tap-highlight-color:transparent}
+body{transition:background .35s ease,color .35s ease}
+.panel{transition:transform .28s cubic-bezier(.2,.7,.3,1),box-shadow .28s ease,border-color .28s ease}
+@media (hover:hover) and (pointer:fine){
+  .panel:hover{transform:translateY(-2px);box-shadow:0 20px 44px -26px rgba(0,0,0,.5);border-color:color-mix(in srgb,var(--muted) 42%,var(--line))}
+}
+.chip{transition:background .18s ease,border-color .18s ease,color .18s ease,transform .12s ease,box-shadow .2s ease}
+.chip:active{transform:scale(.96)}
+.chip[aria-pressed="true"]{box-shadow:0 8px 18px -12px rgba(0,0,0,.75)}
+.leads button,.seg button,.tog,.play{transition:background .18s,border-color .18s,color .18s,transform .12s,box-shadow .2s}
+.leads button:active,.seg button:active,.tog:active,.play:active{transform:scale(.97)}
+.play{box-shadow:0 12px 26px -16px var(--accent)}
+#monWrap::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:12px;box-shadow:inset 0 0 42px 9px rgba(0,0,0,.10)}
+@media (prefers-color-scheme:dark){#monWrap::after{box-shadow:inset 0 0 54px 11px rgba(0,0,0,.38)}}
+:root[data-theme="dark"] #monWrap::after{box-shadow:inset 0 0 54px 11px rgba(0,0,0,.38)}
+#monTrace{filter:drop-shadow(0 0 2px color-mix(in srgb,var(--trace) 50%,transparent))}
+@keyframes rxRise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.rx-in{animation:rxRise .55s cubic-bezier(.2,.7,.3,1) both}
+@keyframes rxFlash{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 48%,transparent)}100%{box-shadow:0 0 0 15px transparent}}
+.rx-flash{animation:rxFlash .65s ease-out}
+@keyframes rxPulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 55%,transparent)}72%{box-shadow:0 0 0 9px transparent}100%{box-shadow:0 0 0 0 transparent}}
+.rx-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 15px;font-size:13px;color:var(--muted)}
+.rx-live{display:inline-flex;align-items:center;gap:7px;font-weight:700;color:var(--ink);font-size:13px}
+.rx-live i{width:8px;height:8px;border-radius:50%;background:var(--accent);animation:rxPulse 1s ease-out infinite}
+.rx-sep{width:1px;height:18px;background:var(--line);display:none}
+@media(min-width:700px){.rx-sep{display:block}}
+.rx-hint{display:none}
+@media(min-width:900px){.rx-hint{display:inline}}
+.rx-hint kbd{font:inherit;font-size:11px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 5px;background:var(--surface2);color:var(--ink)}
+.rx-bar .spacer{flex:1}
+@media (prefers-reduced-motion: reduce){
+  .rx-in,.rx-live i,.rx-flash{animation:none!important}
+  .panel:hover{transform:none}
+}
 </style>
 </head>
 <body>
@@ -129,6 +165,14 @@ button:focus-visible{outline:3px solid var(--hl);outline-offset:2px}
     <h1>ECG Lab</h1>
     <p class="sub">Pick a condition to see how it changes the ECG. The monitor, the conduction system and the 12‑lead all come from the same simulated heart.</p>
   </header>
+
+  <div class="rx-bar">
+    <span class="rx-live"><i></i><b id="rxBpm">72</b>&nbsp;bpm</span>
+    <span class="rx-sep"></span>
+    <span class="rx-hint"><kbd>Space</kbd> pause &nbsp;·&nbsp; <kbd>←</kbd><kbd>→</kbd> condition &nbsp;·&nbsp; <kbd>1</kbd>–<kbd>9</kbd> lead</span>
+    <span class="spacer"></span>
+    <button class="tog" id="rxTour" aria-pressed="false">Auto-tour</button>
+  </div>
 
   <nav class="labnav" aria-label="ECG RX labs">
     <span class="labbrand">ECG RX</span>
@@ -724,6 +768,95 @@ let rt=null;
 new ResizeObserver(()=>{clearTimeout(rt);rt=setTimeout(()=>{sizeMon();drawBeat();draw12();},120);}).observe(document.body);
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{sizeMon();drawBeat();draw12();});
 requestAnimationFrame(frame);
+</script>
+<script>
+/* ================= ECG RX interaction layer ================= */
+(function(){
+  const q=(s,d=document)=>d.querySelector(s), qa=(s,d=document)=>[...d.querySelectorAll(s)];
+
+  /* staggered entrance */
+  [...qa('.panel'),q('.rx-bar')].filter(Boolean).forEach((el,i)=>{
+    el.classList.add('rx-in'); el.style.animationDelay=(i*55)+'ms';
+  });
+
+  function rateOf(c){
+    if(c.r&&c.r.rate) return c.r.rate;
+    if(c.r&&c.r.atrial) return c.r.atrial;
+    const m=/^\s*~?(\d+)/.exec(String((c.read&&c.read[0])||''));
+    return m?+m[1]:72;
+  }
+  function syncBpm(){
+    const c=S.cond, bpm=rateOf(c);
+    const b=q('#rxBpm');
+    if(b) b.textContent=(c.r&&(c.r.type==='vf'||c.r.type==='asys'))?'—':bpm;
+    const dot=q('.rx-live i');
+    if(dot) dot.style.animationDuration=Math.max(.34,60/Math.max(18,Math.min(230,bpm)))+'s';
+  }
+
+  /* auto-tour */
+  let tour=null;
+  const tourBtn=q('#rxTour');
+  function stopTour(){
+    if(tour){clearInterval(tour);tour=null;}
+    if(tourBtn){tourBtn.setAttribute('aria-pressed','false');tourBtn.textContent='Auto-tour';}
+  }
+  function startTour(){
+    const ids=CONDS.map(c=>c.id);
+    let i=Math.max(0,ids.indexOf(S.cond.id));
+    tour=setInterval(()=>{
+      i=(i+1)%ids.length;
+      load(ids[i]);
+      const p=q('.mon'); if(p){p.classList.remove('rx-flash');void p.offsetWidth;p.classList.add('rx-flash');}
+    },5200);
+    if(tourBtn){tourBtn.setAttribute('aria-pressed','true');tourBtn.textContent='Stop tour';}
+  }
+  if(tourBtn) tourBtn.addEventListener('click',()=>tour?stopTour():startTour());
+
+  /* deep links */
+  const load=setCond;
+  function go(id,hash=true){
+    load(id);
+    syncBpm();
+    if(hash){try{history.replaceState(null,'','#'+id);}catch(e){}}
+  }
+  setCond=function(id){
+    load(id); syncBpm(); stopTour();
+    try{history.replaceState(null,'','#'+id);}catch(e){}
+    const p=q('.mon'); if(p){p.classList.remove('rx-flash');void p.offsetWidth;p.classList.add('rx-flash');}
+  };
+
+  /* keyboard */
+  document.addEventListener('keydown',e=>{
+    const t=e.target||{};
+    if(/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName||'')) return;
+    if(e.metaKey||e.ctrlKey||e.altKey) return;
+    if(e.key===' '){
+      if((t.tagName||'')==='BUTTON') return;
+      e.preventDefault(); q('#play').click(); stopTour(); return;
+    }
+    if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
+      const ids=CONDS.map(c=>c.id), i=ids.indexOf(S.cond.id);
+      const n=(i+(e.key==='ArrowRight'?1:-1)+ids.length)%ids.length;
+      e.preventDefault(); setCond(ids[n]); return;
+    }
+    if(/^[1-9]$/.test(e.key)){
+      const b=qa('#leads button')[+e.key-1];
+      if(b){e.preventDefault(); b.click(); stopTour();}
+    }
+  });
+
+  /* restore from hash */
+  const h=(location.hash||'').slice(1);
+  if(h&&CONDS.some(c=>c.id===h)) go(h,false);
+  else syncBpm();
+  if(!location.hash){ try{history.replaceState(null,'','#'+S.cond.id);}catch(e){} }
+
+  /* react to manual hash edits (sharing a deep link while the tab is open) */
+  window.addEventListener('hashchange',()=>{
+    const id=(location.hash||'').slice(1);
+    if(id&&CONDS.some(c=>c.id===id)&&S.cond.id!==id) setCond(id);
+  });
+})();
 </script>
 </body>
 </html>

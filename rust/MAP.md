@@ -46,3 +46,24 @@ Kept in JavaScript (deliberately):
 - Re-designing the UI, changing any rhythm, lead or condition, adding features.
 - Rewriting CSS or markup (ADR-003).
 - A native desktop build (the user chose the web target).
+
+## Delivered state (2026-11-27) and the gaps that remain
+
+Ported and live: the whole numeric model of both labs (915 + 4111 recorded cases, both gate-green),
+the ECG lab (paper, scrolling sweep, 12-lead sheet, condition picker, readouts, conduction lamps,
+lead switch, pause/speed/beep), and the murmur lab's PCG trace, phase captions, valve/jet states,
+heart-rate and volume controls.
+
+Not ported yet, in priority order:
+
+1. **Murmur audio.** The model already returns the schedule (`murmur_schedule`); wiring it to a
+   WebAudio graph through web-sys is not done, so the murmur lab is silent. This is the largest
+   remaining gap and the one a user notices first.
+2. **Murmur selectors.** The condition/maneuver/stethoscope-site controls are not built into their
+   containers, so the page runs its default state only.
+3. **ECG beat-anatomy strip** (`#beatCv`) and the auto-tour.
+4. **ECG conduction glow** (`updateDiag`): the lamps show the static condition flags, not the
+   per-beat pulse.
+
+Everything else — including the recorded-behaviour equality that the ports guarantee — is in place.
+The original site is at tag `pre-rust-port`; `git reset --hard pre-rust-port` restores it.

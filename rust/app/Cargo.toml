@@ -3,7 +3,7 @@ name = "ecg-rx-app"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "ECG RX — both cardiology labs, rewritten in Rust for the browser"
+description = "ECG RX â€” both cardiology labs, rewritten in Rust for the browser"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -42,6 +42,7 @@ features = [
   "CssStyleDeclaration",
   "AudioContext",
   "AudioContextOptions",
+  "AudioContextState",
   "AudioBuffer",
   "AudioBufferSourceNode",
   "AudioDestinationNode",
@@ -53,12 +54,18 @@ features = [
   "OscillatorType",
   "BiquadFilterNode",
   "BiquadFilterType",
+  "DynamicsCompressorNode",
+  "ResizeObserver",
+  "History",
   "Performance",
   "console",
 ]
 
-[dependencies.model-rs]
-path = "../model-rs"
+[dependencies.model-core]
+path = "../model-core"
+
+[dependencies.murmur-core]
+path = "../murmur-core"
 
 # stays off the default path: the model crates are the last word on the numbers,
 # this crate only renders and drives them
@@ -66,3 +73,4 @@ path = "../model-rs"
 opt-level = "s"
 lto = true
 panic = "abort"
+

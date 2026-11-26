@@ -26,3 +26,6 @@ rngdump.txt
 
 # Cargo lock files inside the ported crates: the workspace is not shipped
 rust/**/Cargo.lock
+
+# build output of the Rust site is generated, and copied to the repository root for Pages
+rust/site/

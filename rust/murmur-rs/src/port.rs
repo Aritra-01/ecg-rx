@@ -75,482 +75,22 @@ const SITE_TABLE: [(&str, f64, f64, f64); 5] = [
 const MANEUVERS: [&str; 5] = ["none", "insp", "valsalva", "squat", "handgrip"];
 const VALVES: [&str; 4] = ["tricuspid", "mitral", "pulmonary", "aortic"];
 
+#[rustfmt::skip]
 const CONDS: &[Cond] = &[
-    Cond {
-        id: "normal",
-        s1: None,
-        a2: None,
-        p2: None,
-        split: None,
-        shift: &[],
-        sites: &[],
-        man: &[],
-        valves: &[],
-        murmurs: &[],
-        extras: &[],
-        jets: &[],
-    },
-    Cond {
-        id: "as",
-        s1: None,
-        a2: Some(0.4),
-        p2: None,
-        split: None,
-        shift: &[],
-        sites: &[("A", 1.0), ("P", 0.7), ("E", 0.7), ("T", 0.45), ("M", 0.55)],
-        man: &[
-            ("insp", 0.9),
-            ("valsalva", 0.55),
-            ("squat", 1.3),
-            ("handgrip", 0.7),
-        ],
-        valves: &[("aortic", "stenosis")],
-        murmurs: &[Murmur {
-            pts: &[(0.1, 0.0), (0.52, 1.0), (0.93, 0.0)],
-            f: 230.0,
-            q: 0.9,
-            g: 0.9,
-            am: None,
-            sites: None,
-        }],
-        extras: &[
-            Extra {
-                kind: "click",
-                p: 0.07,
-                g: 0.45,
-                insp: None,
-            },
-            Extra {
-                kind: "S4",
-                p: 1.88,
-                g: 0.35,
-                insp: None,
-            },
-        ],
-        jets: &[Jet {
-            d: "M370,210 V108",
-            env: None,
-        }],
-    },
-    Cond {
-        id: "ar",
-        s1: None,
-        a2: Some(0.8),
-        p2: None,
-        split: None,
-        shift: &[],
-        sites: &[("A", 0.75), ("P", 0.6), ("E", 1.0), ("T", 0.65), ("M", 0.4)],
-        man: &[
-            ("insp", 0.85),
-            ("valsalva", 0.6),
-            ("squat", 1.2),
-            ("handgrip", 1.4),
-        ],
-        valves: &[("aortic", "regurg")],
-        murmurs: &[Murmur {
-            pts: &[(1.01, 0.0), (1.04, 1.0), (1.6, 0.3), (1.97, 0.0)],
-            f: 520.0,
-            q: 1.1,
-            g: 0.75,
-            am: None,
-            sites: None,
-        }],
-        extras: &[],
-        jets: &[Jet {
-            d: "M370,228 Q366,268 318,302",
-            env: None,
-        }],
-    },
-    Cond {
-        id: "ms",
-        s1: Some(1.5),
-        a2: None,
-        p2: None,
-        split: None,
-        shift: &[],
-        sites: &[("M", 1.0), ("T", 0.5), ("E", 0.4), ("A", 0.2), ("P", 0.25)],
-        man: &[
-            ("insp", 0.9),
-            ("valsalva", 0.6),
-            ("squat", 1.2),
-            ("handgrip", 1.15),
-        ],
-        valves: &[("mitral", "stenosis")],
-        murmurs: &[Murmur {
-            pts: &[
-                (1.16, 0.0),
-                (1.24, 0.85),
-                (1.5, 0.35),
-                (1.75, 0.3),
-                (1.96, 0.95),
-                (2.0, 0.0),
-            ],
-            f: 95.0,
-            q: 0.8,
-            g: 0.95,
-            am: Some((22.0, 0.45)),
-            sites: None,
-        }],
-        extras: &[Extra {
-            kind: "snap",
-            p: 1.11,
-            g: 0.7,
-            insp: None,
-        }],
-        jets: &[Jet {
-            d: "M275,232 Q276,290 282,342",
-            env: None,
-        }],
-    },
-    Cond {
-        id: "mr",
-        s1: Some(0.6),
-        a2: None,
-        p2: None,
-        split: None,
-        shift: &[],
-        sites: &[("M", 1.0), ("T", 0.6), ("E", 0.55), ("A", 0.3), ("P", 0.35)],
-        man: &[
-            ("insp", 0.85),
-            ("valsalva", 0.6),
-            ("squat", 1.2),
-            ("handgrip", 1.4),
-        ],
-        valves: &[("mitral", "regurg")],
-        murmurs: &[Murmur {
-            pts: &[(0.0, 0.0), (0.03, 0.85), (0.95, 0.85), (1.0, 0.0)],
-            f: 480.0,
-            q: 1.0,
-            g: 0.7,
-            am: None,
-            sites: None,
-        }],
-        extras: &[Extra {
-            kind: "S3",
-            p: 1.25,
-            g: 0.4,
-            insp: None,
-        }],
-        jets: &[Jet {
-            d: "M275,222 Q270,180 302,146",
-            env: None,
-        }],
-    },
-    Cond {
-        id: "mvp",
-        s1: None,
-        a2: None,
-        p2: None,
-        split: None,
-        shift: &[("valsalva", -0.22), ("squat", 0.15), ("handgrip", 0.12)],
-        sites: &[("M", 1.0), ("T", 0.6), ("E", 0.55), ("A", 0.3), ("P", 0.35)],
-        man: &[
-            ("insp", 0.95),
-            ("valsalva", 1.2),
-            ("squat", 0.8),
-            ("handgrip", 0.85),
-        ],
-        valves: &[("mitral", "prolapse")],
-        murmurs: &[Murmur {
-            pts: &[(0.57, 0.0), (0.62, 0.6), (0.98, 0.9), (1.0, 0.0)],
-            f: 460.0,
-            q: 1.0,
-            g: 0.65,
-            am: None,
-            sites: None,
-        }],
-        extras: &[Extra {
-            kind: "click",
-            p: 0.55,
-            g: 0.75,
-            insp: None,
-        }],
-        jets: &[Jet {
-            d: "M275,222 Q270,180 302,146",
-            env: None,
-        }],
-    },
-    Cond {
-        id: "tr",
-        s1: None,
-        a2: None,
-        p2: None,
-        split: None,
-        shift: &[],
-        sites: &[("T", 1.0), ("E", 0.6), ("M", 0.4), ("P", 0.35), ("A", 0.2)],
-        man: &[
-            ("insp", 1.6),
-            ("valsalva", 0.6),
-            ("squat", 1.1),
-            ("handgrip", 1.0),
-        ],
-        valves: &[("tricuspid", "regurg")],
-        murmurs: &[Murmur {
-            pts: &[(0.0, 0.0), (0.03, 0.8), (0.95, 0.8), (1.0, 0.0)],
-            f: 300.0,
-            q: 0.9,
-            g: 0.65,
-            am: None,
-            sites: None,
-        }],
-        extras: &[],
-        jets: &[Jet {
-            d: "M132,222 Q128,180 106,148",
-            env: None,
-        }],
-    },
-    Cond {
-        id: "ps",
-        s1: None,
-        a2: None,
-        p2: Some(0.35),
-        split: Some((50.0, 85.0)),
-        shift: &[],
-        sites: &[("P", 1.0), ("E", 0.7), ("A", 0.5), ("T", 0.4), ("M", 0.3)],
-        man: &[
-            ("insp", 1.45),
-            ("valsalva", 0.6),
-            ("squat", 1.2),
-            ("handgrip", 0.9),
-        ],
-        valves: &[("pulmonary", "stenosis")],
-        murmurs: &[Murmur {
-            pts: &[(0.1, 0.0), (0.45, 1.0), (0.95, 0.0)],
-            f: 240.0,
-            q: 0.9,
-            g: 0.85,
-            am: None,
-            sites: None,
-        }],
-        extras: &[Extra {
-            kind: "click",
-            p: 0.06,
-            g: 0.55,
-            insp: Some(0.35),
-        }],
-        jets: &[Jet {
-            d: "M45,210 V118",
-            env: None,
-        }],
-    },
-    Cond {
-        id: "vsd",
-        s1: None,
-        a2: None,
-        p2: None,
-        split: None,
-        shift: &[],
-        sites: &[
-            ("T", 1.0),
-            ("E", 0.85),
-            ("M", 0.55),
-            ("P", 0.5),
-            ("A", 0.35),
-        ],
-        man: &[
-            ("insp", 0.9),
-            ("valsalva", 0.6),
-            ("squat", 1.2),
-            ("handgrip", 1.4),
-        ],
-        valves: &[],
-        murmurs: &[Murmur {
-            pts: &[(0.0, 0.0), (0.03, 0.9), (0.95, 0.95), (1.0, 0.0)],
-            f: 260.0,
-            q: 0.6,
-            g: 0.95,
-            am: None,
-            sites: None,
-        }],
-        extras: &[],
-        jets: &[Jet {
-            d: "M244,287 H150",
-            env: None,
-        }],
-    },
-    Cond {
-        id: "asd",
-        s1: None,
-        a2: None,
-        p2: Some(0.85),
-        split: Some((60.0, 60.0)),
-        shift: &[],
-        sites: &[("P", 1.0), ("E", 0.7), ("A", 0.4), ("T", 0.5), ("M", 0.3)],
-        man: &[
-            ("insp", 1.15),
-            ("valsalva", 0.6),
-            ("squat", 1.1),
-            ("handgrip", 1.0),
-        ],
-        valves: &[],
-        murmurs: &[
-            Murmur {
-                pts: &[(0.1, 0.0), (0.42, 0.65), (0.9, 0.0)],
-                f: 230.0,
-                q: 0.9,
-                g: 0.65,
-                am: None,
-                sites: None,
-            },
-            Murmur {
-                pts: &[(1.12, 0.0), (1.28, 0.4), (1.55, 0.0)],
-                f: 95.0,
-                q: 0.8,
-                g: 0.6,
-                am: None,
-                sites: Some(&[("T", 1.0), ("E", 0.5), ("M", 0.4), ("P", 0.2), ("A", 0.1)]),
-            },
-        ],
-        extras: &[],
-        jets: &[
-            Jet {
-                d: "M248,164 H150",
-                env: Some(JetEnv::Num(0.55)),
-            },
-            Jet {
-                d: "M45,210 V122",
-                env: None,
-            },
-        ],
-    },
-    Cond {
-        id: "pda",
-        s1: None,
-        a2: None,
-        p2: None,
-        split: None,
-        shift: &[],
-        sites: &[("P", 1.0), ("E", 0.6), ("A", 0.55), ("T", 0.35), ("M", 0.3)],
-        man: &[
-            ("insp", 0.95),
-            ("valsalva", 0.6),
-            ("squat", 1.15),
-            ("handgrip", 1.3),
-        ],
-        valves: &[],
-        murmurs: &[Murmur {
-            pts: &[
-                (0.0, 0.3),
-                (0.55, 0.65),
-                (1.0, 1.0),
-                (1.5, 0.55),
-                (2.0, 0.3),
-            ],
-            f: 320.0,
-            q: 0.7,
-            g: 0.8,
-            am: Some((14.0, 0.4)),
-            sites: None,
-        }],
-        extras: &[],
-        jets: &[Jet {
-            d: "M132,82 H62",
-            env: None,
-        }],
-    },
-    Cond {
-        id: "coa",
-        s1: None,
-        a2: None,
-        p2: None,
-        split: None,
-        shift: &[],
-        sites: &[("P", 1.0), ("E", 0.6), ("A", 0.6), ("T", 0.3), ("M", 0.3)],
-        man: &[
-            ("insp", 1.0),
-            ("valsalva", 0.75),
-            ("squat", 1.1),
-            ("handgrip", 1.1),
-        ],
-        valves: &[],
-        murmurs: &[Murmur {
-            pts: &[(0.2, 0.0), (0.7, 0.75), (1.0, 0.45), (1.18, 0.0)],
-            f: 260.0,
-            q: 0.8,
-            g: 0.7,
-            am: None,
-            sites: None,
-        }],
-        extras: &[Extra {
-            kind: "click",
-            p: 0.06,
-            g: 0.35,
-            insp: None,
-        }],
-        jets: &[Jet {
-            d: "M190,35 H168 Q145,35 145,88",
-            env: None,
-        }],
-    },
-    Cond {
-        id: "tof",
-        s1: None,
-        a2: None,
-        p2: Some(0.0),
-        split: None,
-        shift: &[],
-        sites: &[("E", 1.0), ("P", 0.85), ("T", 0.7), ("A", 0.5), ("M", 0.3)],
-        man: &[
-            ("insp", 1.1),
-            ("valsalva", 0.55),
-            ("squat", 1.45),
-            ("handgrip", 1.25),
-        ],
-        valves: &[("pulmonary", "stenosis")],
-        murmurs: &[Murmur {
-            pts: &[(0.1, 0.0), (0.45, 1.0), (0.95, 0.0)],
-            f: 230.0,
-            q: 0.7,
-            g: 0.9,
-            am: None,
-            sites: None,
-        }],
-        extras: &[],
-        jets: &[
-            Jet {
-                d: "M45,210 V122",
-                env: None,
-            },
-            Jet {
-                d: "M150,288 Q262,290 360,244",
-                env: Some(JetEnv::Sys),
-            },
-        ],
-    },
-    Cond {
-        id: "hcm",
-        s1: None,
-        a2: None,
-        p2: None,
-        split: None,
-        shift: &[],
-        sites: &[("T", 1.0), ("M", 0.85), ("E", 0.8), ("A", 0.4), ("P", 0.4)],
-        man: &[
-            ("insp", 0.9),
-            ("valsalva", 1.6),
-            ("squat", 0.5),
-            ("handgrip", 0.55),
-        ],
-        valves: &[],
-        murmurs: &[Murmur {
-            pts: &[(0.12, 0.0), (0.5, 0.9), (0.92, 0.0)],
-            f: 250.0,
-            q: 0.8,
-            g: 0.8,
-            am: None,
-            sites: None,
-        }],
-        extras: &[Extra {
-            kind: "S4",
-            p: 1.88,
-            g: 0.45,
-            insp: None,
-        }],
-        jets: &[Jet {
-            d: "M300,302 Q356,286 368,234",
-            env: None,
-        }],
-    },
+    Cond { id: "normal", s1: None, a2: None, p2: None, split: None, shift: &[], sites: &[], man: &[], valves: &[], murmurs: &[], extras: &[], jets: &[] },
+    Cond { id: "as", s1: None, a2: Some(0.4), p2: None, split: None, shift: &[], sites: &[("A", 1.0), ("P", 0.7), ("E", 0.7), ("T", 0.45), ("M", 0.55)], man: &[("insp", 0.9), ("valsalva", 0.55), ("squat", 1.3), ("handgrip", 0.7)], valves: &[("aortic", "stenosis")], murmurs: &[Murmur { pts: &[(0.1, 0.0), (0.52, 1.0), (0.93, 0.0)], f: 230.0, q: 0.9, g: 0.9, am: None, sites: None }], extras: &[Extra { kind: "click", p: 0.07, g: 0.45, insp: None }, Extra { kind: "S4", p: 1.88, g: 0.35, insp: None }], jets: &[Jet { d: "M370,210 V108", env: None }] },
+    Cond { id: "ar", s1: None, a2: Some(0.8), p2: None, split: None, shift: &[], sites: &[("A", 0.75), ("P", 0.6), ("E", 1.0), ("T", 0.65), ("M", 0.4)], man: &[("insp", 0.85), ("valsalva", 0.6), ("squat", 1.2), ("handgrip", 1.4)], valves: &[("aortic", "regurg")], murmurs: &[Murmur { pts: &[(1.01, 0.0), (1.04, 1.0), (1.6, 0.3), (1.97, 0.0)], f: 520.0, q: 1.1, g: 0.75, am: None, sites: None }], extras: &[], jets: &[Jet { d: "M370,228 Q366,268 318,302", env: None }] },
+    Cond { id: "ms", s1: Some(1.5), a2: None, p2: None, split: None, shift: &[], sites: &[("M", 1.0), ("T", 0.5), ("E", 0.4), ("A", 0.2), ("P", 0.25)], man: &[("insp", 0.9), ("valsalva", 0.6), ("squat", 1.2), ("handgrip", 1.15)], valves: &[("mitral", "stenosis")], murmurs: &[Murmur { pts: &[(1.16, 0.0), (1.24, 0.85), (1.5, 0.35), (1.75, 0.3), (1.96, 0.95), (2.0, 0.0)], f: 95.0, q: 0.8, g: 0.95, am: Some((22.0, 0.45)), sites: None }], extras: &[Extra { kind: "snap", p: 1.11, g: 0.7, insp: None }], jets: &[Jet { d: "M275,232 Q276,290 282,342", env: None }] },
+    Cond { id: "mr", s1: Some(0.6), a2: None, p2: None, split: None, shift: &[], sites: &[("M", 1.0), ("T", 0.6), ("E", 0.55), ("A", 0.3), ("P", 0.35)], man: &[("insp", 0.85), ("valsalva", 0.6), ("squat", 1.2), ("handgrip", 1.4)], valves: &[("mitral", "regurg")], murmurs: &[Murmur { pts: &[(0.0, 0.0), (0.03, 0.85), (0.95, 0.85), (1.0, 0.0)], f: 480.0, q: 1.0, g: 0.7, am: None, sites: None }], extras: &[Extra { kind: "S3", p: 1.25, g: 0.4, insp: None }], jets: &[Jet { d: "M275,222 Q270,180 302,146", env: None }] },
+    Cond { id: "mvp", s1: None, a2: None, p2: None, split: None, shift: &[("valsalva", -0.22), ("squat", 0.15), ("handgrip", 0.12)], sites: &[("M", 1.0), ("T", 0.6), ("E", 0.55), ("A", 0.3), ("P", 0.35)], man: &[("insp", 0.95), ("valsalva", 1.2), ("squat", 0.8), ("handgrip", 0.85)], valves: &[("mitral", "prolapse")], murmurs: &[Murmur { pts: &[(0.57, 0.0), (0.62, 0.6), (0.98, 0.9), (1.0, 0.0)], f: 460.0, q: 1.0, g: 0.65, am: None, sites: None }], extras: &[Extra { kind: "click", p: 0.55, g: 0.75, insp: None }], jets: &[Jet { d: "M275,222 Q270,180 302,146", env: None }] },
+    Cond { id: "tr", s1: None, a2: None, p2: None, split: None, shift: &[], sites: &[("T", 1.0), ("E", 0.6), ("M", 0.4), ("P", 0.35), ("A", 0.2)], man: &[("insp", 1.6), ("valsalva", 0.6), ("squat", 1.1), ("handgrip", 1.0)], valves: &[("tricuspid", "regurg")], murmurs: &[Murmur { pts: &[(0.0, 0.0), (0.03, 0.8), (0.95, 0.8), (1.0, 0.0)], f: 300.0, q: 0.9, g: 0.65, am: None, sites: None }], extras: &[], jets: &[Jet { d: "M132,222 Q128,180 106,148", env: None }] },
+    Cond { id: "ps", s1: None, a2: None, p2: Some(0.35), split: Some((50.0, 85.0)), shift: &[], sites: &[("P", 1.0), ("E", 0.7), ("A", 0.5), ("T", 0.4), ("M", 0.3)], man: &[("insp", 1.45), ("valsalva", 0.6), ("squat", 1.2), ("handgrip", 0.9)], valves: &[("pulmonary", "stenosis")], murmurs: &[Murmur { pts: &[(0.1, 0.0), (0.45, 1.0), (0.95, 0.0)], f: 240.0, q: 0.9, g: 0.85, am: None, sites: None }], extras: &[Extra { kind: "click", p: 0.06, g: 0.55, insp: Some(0.35) }], jets: &[Jet { d: "M45,210 V118", env: None }] },
+    Cond { id: "vsd", s1: None, a2: None, p2: None, split: None, shift: &[], sites: &[("T", 1.0), ("E", 0.85), ("M", 0.55), ("P", 0.5), ("A", 0.35)], man: &[("insp", 0.9), ("valsalva", 0.6), ("squat", 1.2), ("handgrip", 1.4)], valves: &[], murmurs: &[Murmur { pts: &[(0.0, 0.0), (0.03, 0.9), (0.95, 0.95), (1.0, 0.0)], f: 260.0, q: 0.6, g: 0.95, am: None, sites: None }], extras: &[], jets: &[Jet { d: "M244,287 H150", env: None }] },
+    Cond { id: "asd", s1: None, a2: None, p2: Some(0.85), split: Some((60.0, 60.0)), shift: &[], sites: &[("P", 1.0), ("E", 0.7), ("A", 0.4), ("T", 0.5), ("M", 0.3)], man: &[("insp", 1.15), ("valsalva", 0.6), ("squat", 1.1), ("handgrip", 1.0)], valves: &[], murmurs: &[Murmur { pts: &[(0.1, 0.0), (0.42, 0.65), (0.9, 0.0)], f: 230.0, q: 0.9, g: 0.65, am: None, sites: None }, Murmur { pts: &[(1.12, 0.0), (1.28, 0.4), (1.55, 0.0)], f: 95.0, q: 0.8, g: 0.6, am: None, sites: Some(&[("T", 1.0), ("E", 0.5), ("M", 0.4), ("P", 0.2), ("A", 0.1)]) }], extras: &[], jets: &[Jet { d: "M248,164 H150", env: Some(JetEnv::Num(0.55)) }, Jet { d: "M45,210 V122", env: None }] },
+    Cond { id: "pda", s1: None, a2: None, p2: None, split: None, shift: &[], sites: &[("P", 1.0), ("E", 0.6), ("A", 0.55), ("T", 0.35), ("M", 0.3)], man: &[("insp", 0.95), ("valsalva", 0.6), ("squat", 1.15), ("handgrip", 1.3)], valves: &[], murmurs: &[Murmur { pts: &[(0.0, 0.3), (0.55, 0.65), (1.0, 1.0), (1.5, 0.55), (2.0, 0.3)], f: 320.0, q: 0.7, g: 0.8, am: Some((14.0, 0.4)), sites: None }], extras: &[], jets: &[Jet { d: "M132,82 H62", env: None }] },
+    Cond { id: "coa", s1: None, a2: None, p2: None, split: None, shift: &[], sites: &[("P", 1.0), ("E", 0.6), ("A", 0.6), ("T", 0.3), ("M", 0.3)], man: &[("insp", 1.0), ("valsalva", 0.75), ("squat", 1.1), ("handgrip", 1.1)], valves: &[], murmurs: &[Murmur { pts: &[(0.2, 0.0), (0.7, 0.75), (1.0, 0.45), (1.18, 0.0)], f: 260.0, q: 0.8, g: 0.7, am: None, sites: None }], extras: &[Extra { kind: "click", p: 0.06, g: 0.35, insp: None }], jets: &[Jet { d: "M190,35 H168 Q145,35 145,88", env: None }] },
+    Cond { id: "tof", s1: None, a2: None, p2: Some(0.0), split: None, shift: &[], sites: &[("E", 1.0), ("P", 0.85), ("T", 0.7), ("A", 0.5), ("M", 0.3)], man: &[("insp", 1.1), ("valsalva", 0.55), ("squat", 1.45), ("handgrip", 1.25)], valves: &[("pulmonary", "stenosis")], murmurs: &[Murmur { pts: &[(0.1, 0.0), (0.45, 1.0), (0.95, 0.0)], f: 230.0, q: 0.7, g: 0.9, am: None, sites: None }], extras: &[], jets: &[Jet { d: "M45,210 V122", env: None }, Jet { d: "M150,288 Q262,290 360,244", env: Some(JetEnv::Sys) }] },
+    Cond { id: "hcm", s1: None, a2: None, p2: None, split: None, shift: &[], sites: &[("T", 1.0), ("M", 0.85), ("E", 0.8), ("A", 0.4), ("P", 0.4)], man: &[("insp", 0.9), ("valsalva", 1.6), ("squat", 0.5), ("handgrip", 0.55)], valves: &[], murmurs: &[Murmur { pts: &[(0.12, 0.0), (0.5, 0.9), (0.92, 0.0)], f: 250.0, q: 0.8, g: 0.8, am: None, sites: None }], extras: &[Extra { kind: "S4", p: 1.88, g: 0.45, insp: None }], jets: &[Jet { d: "M300,302 Q356,286 368,234", env: None }] },
 ];
 
 // ---------------------------------------------------------------- JS semantics
@@ -1243,10 +783,6 @@ pub fn state(
 }
 
 /// Port of `envelopeSeries`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the page's envelopeSeries takes one argument per knob"
-)]
 pub fn envelope_series(
     cond_id: Value,
     man_id: Value,
@@ -1268,7 +804,8 @@ pub fn envelope_series(
     let sys = sys_dur(cycle_len) / pace;
     let e = compute_e(&bound);
     let count = ((to - from) / stride + 1e-9).floor();
-    if !(count <= 1_000_000.0) {
+    // `!(count <= 1_000_000)` in the model: true for NaN as well as too many samples.
+    if count.is_nan() || count > 1_000_000.0 {
         return Err("envelopeSeries would return more than 1000000 samples".to_string());
     }
     let last = if count < 0.0 { -1 } else { count as i64 };
@@ -1296,10 +833,6 @@ pub fn envelope_series(
 }
 
 /// Port of `schedule`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the page's scheduleAudio takes one argument per knob"
-)]
 pub fn schedule(
     cond_id: Value,
     man_id: Value,
@@ -1366,4 +899,171 @@ pub fn schedule(
         "sampleRate": sr,
         "events": events,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The first murmur event's normalisation gain, if the schedule has one.
+    fn murmur_norm(schedule: &Value) -> Option<f64> {
+        schedule["events"]
+            .as_array()?
+            .iter()
+            .find(|event| event["kind"] == json!("murmur"))?["norm"]
+            .as_f64()
+    }
+
+    #[test]
+    fn prints_values_like_js() {
+        assert_eq!(js_text(&json!(null)), "null");
+        assert_eq!(js_text(&json!({ "$undefined": true })), "undefined");
+        assert_eq!(js_text(&json!({ "$num": "NaN" })), "NaN");
+        assert_eq!(js_text(&json!({ "$num": "-0" })), "0");
+        assert_eq!(js_text(&json!([null, 1, ["a"]])), ",1,a");
+        assert_eq!(js_text(&json!({ "a": 1 })), "[object Object]");
+        assert_eq!(js_text(&json!(true)), "true");
+    }
+
+    #[test]
+    fn names_the_value_in_an_unknown_id() {
+        assert_eq!(
+            config(json!(["a", 1]), json!("none"), json!("M")),
+            Err("unknown condition: a,1".to_string())
+        );
+        assert_eq!(
+            config(json!("mr"), json!("nope"), json!("M")),
+            Err("unknown maneuver: nope".to_string())
+        );
+        assert_eq!(
+            config(json!("mr"), json!("none"), json!("Q")),
+            Err("unknown site: Q".to_string())
+        );
+    }
+
+    #[test]
+    fn maneuvers_and_sites_move_the_gains() -> Result<(), String> {
+        let resting = config(json!("mr"), json!("none"), json!("M"))?;
+        let gripping = config(json!("mr"), json!("handgrip"), json!("M"))?;
+        let apex = config(json!("mr"), json!("none"), json!("A"))?;
+        assert_eq!(resting["manMul"], json!(1.0));
+        assert_eq!(gripping["manMul"], json!(1.4));
+        assert_eq!(resting["murmurs"][0]["gain"], json!(0.7));
+        let apex_gain = apex["murmurs"][0]["gain"].as_f64().ok_or("no apex gain")?;
+        let resting_gain = resting["murmurs"][0]["gain"]
+            .as_f64()
+            .ok_or("no resting gain")?;
+        assert!(apex_gain < resting_gain);
+        Ok(())
+    }
+
+    #[test]
+    fn the_valves_move_across_the_phase_boundary() -> Result<(), String> {
+        let closed = frame(json!("mr"), json!("none"), json!("M"), json!(0.99))?;
+        let open = frame(json!("mr"), json!("none"), json!("M"), json!(1.16))?;
+        assert_eq!(closed["phase"], json!("Systole"));
+        assert_eq!(open["phase"], json!("Diastole"));
+        assert_eq!(closed["valves"]["mitral"]["state"], json!("regurg"));
+        assert_eq!(closed["valves"]["mitral"]["closed"], json!(13.0));
+        assert_eq!(closed["valves"]["mitral"]["angle"], json!(13.0));
+        assert_eq!(open["valves"]["mitral"]["angle"], json!(74.0));
+        assert_eq!(closed["flow"]["sl"], json!(0.0));
+        assert_eq!(closed["flow"]["av"], json!(0.0));
+        assert_eq!(open["flow"]["av"], json!(1.1));
+        Ok(())
+    }
+
+    #[test]
+    fn the_clock_crosses_systole() -> Result<(), String> {
+        let before = phase(json!(0.32), json!(68), json!(1))?;
+        let after = phase(json!(0.33), json!(68), json!(1))?;
+        assert_eq!(before["cycle"], json!(0.0));
+        assert!(before["p"].as_f64().ok_or("no p")? < 1.0);
+        assert!(after["p"].as_f64().ok_or("no p")? > 1.0);
+        let state = state(
+            json!("as"),
+            json!("none"),
+            json!("A"),
+            json!(0.33),
+            json!(68),
+            json!(1),
+        )?;
+        assert_eq!(state["p"], after["p"]);
+        assert_eq!(state["phase"], json!("Diastole"));
+        Ok(())
+    }
+
+    #[test]
+    fn the_schedule_scales_with_volume() -> Result<(), String> {
+        let quiet = schedule(
+            json!("ms"),
+            json!("none"),
+            json!("M"),
+            json!(0),
+            json!(68),
+            json!(1),
+            json!(0.1),
+            json!(48000),
+        )?;
+        let loud = schedule(
+            json!("ms"),
+            json!("none"),
+            json!("M"),
+            json!(0),
+            json!(68),
+            json!(1),
+            json!(1),
+            json!(48000),
+        )?;
+        let quiet_norm = murmur_norm(&quiet).ok_or("no quiet murmur")?;
+        let loud_norm = murmur_norm(&loud).ok_or("no loud murmur")?;
+        assert!(loud_norm > quiet_norm);
+        let events = schedule(
+            json!("as"),
+            json!("none"),
+            json!("A"),
+            json!(0),
+            json!(68),
+            json!(1),
+            json!(0.4),
+            json!(48000),
+        )?;
+        let kinds: Vec<&str> = events["events"]
+            .as_array()
+            .ok_or("no events")?
+            .iter()
+            .filter_map(|event| event["kind"].as_str())
+            .collect();
+        assert!(kinds.contains(&"thump"));
+        assert!(kinds.contains(&"click"));
+        assert!(kinds.contains(&"murmur"));
+        Ok(())
+    }
+
+    #[test]
+    fn the_envelope_series_has_one_sample_per_step() -> Result<(), String> {
+        let series = envelope_series(
+            json!("ms"),
+            json!("none"),
+            json!("M"),
+            json!(0),
+            json!(1),
+            json!(0.1),
+            json!(68),
+            json!(1),
+        )?;
+        let samples = series["samples"].as_array().ok_or("no samples")?;
+        assert_eq!(samples.len(), 11);
+        assert_eq!(samples[0]["env"].as_array().ok_or("no env")?.len(), 1);
+        assert!(samples[10]["p"].as_f64().is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn the_envelope_is_linear_between_its_points() {
+        assert!((ramp(0.5, 0.4, 0.6) - 0.5).abs() < 1e-12);
+        assert_eq!(env_at(&[(0.0, 0.0), (1.0, 1.0)], 0.25), 0.25);
+        assert_eq!(env_at(&[(0.0, 0.0), (1.0, 1.0)], -0.1), 0.0);
+        assert_eq!(env_at(&[(0.0, 0.0), (1.0, 1.0)], 1.5), 0.0);
+    }
 }

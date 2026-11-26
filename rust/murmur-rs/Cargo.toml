@@ -19,6 +19,9 @@ lto = true
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }
+# The generated wasm-bindgen wrappers take one parameter per JavaScript argument;
+# `envelopeSeries` and `schedule` have eight, and the glue is not ours to edit.
+too_many_arguments = "allow"
 
 [lints.rust]
 unused_lifetimes = "warn"

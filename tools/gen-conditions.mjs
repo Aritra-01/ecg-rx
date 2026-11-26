@@ -29,6 +29,16 @@ if (CONDITIONS.length !== 26) throw new Error(`expected 26 conditions, read ${CO
 const str = (value) => JSON.stringify(value ?? '');
 const arr = (values) => `&[${(values ?? []).map(str).join(', ')}]`;
 const field = (name, value) => `        ${name}: ${value},`;
+// `1` and `'av'` both appear in `diag`; the page treats it all as flags and
+// strings, so one uniform pair list keeps the shape simple.
+const diagPairs = (diag) =>
+  `&[${Object.entries(diag ?? {})
+    .map(([key, value]) => `(${str(key)}, ${str(String(value))})`)
+    .join(', ')}]`;
+// Rust needs the float type spelled out: `Some(72)` is an integer literal and
+// would not coerce into Option<f64>.
+const optNum = (value) =>
+  typeof value === 'number' && Number.isFinite(value) ? `Some(${Math.abs(value) % 1 === 0 ? `${value}.0` : String(value)}f64)` : 'None';
 
 const body = CONDITIONS.map((c) => `    Condition {
 ${[
@@ -42,6 +52,12 @@ ${[
   field('crit', arr(c.crit)),
   field('causes', str(c.causes)),
   field('pearl', str(c.pearl)),
+  field('diag', diagPairs(c.diag)),
+  field('rhythm_type', str(c.r && c.r.type ? c.r.type : '')),
+  field('rate', optNum(c.r && c.r.rate)),
+  field('atrial', optNum(c.r && c.r.atrial)),
+  field('vent', optNum(c.r && c.r.vent)),
+  field('pr', optNum(c.r && c.r.pr)),
 ].join('\n')}
     },`).join('\n');
 
@@ -64,6 +80,16 @@ pub struct Condition {
     pub crit: &'static [&'static str],
     pub causes: &'static str,
     pub pearl: &'static str,
+    /// Flags the conduction diagram and the 12-lead overlay react to, as the
+    /// page's own diag object: booleans arrive as "1", enums as "av".
+    pub diag: &'static [(&'static str, &'static str)],
+    /// The rhythm generator this condition drives, and the rates it runs at
+    /// (rate for sinus/SVT/VT, atrial and vent for the block rhythms).
+    pub rhythm_type: &'static str,
+    pub rate: Option<f64>,
+    pub atrial: Option<f64>,
+    pub vent: Option<f64>,
+    pub pr: Option<f64>,
 }
 
 /// Every condition, in the page's order.

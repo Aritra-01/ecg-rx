@@ -1,10 +1,473 @@
-//! The 12-lead monitor lab. Filled in by the ECG wave; the signature is the
-//! contract the rest of the crate depends on.
+//! The 12-lead monitor lab.
+//!
+//! A port of `index.html`'s inline script. The numbers come from `model_api`
+//! (the recorded port of the page's `sig()`); this file owns everything the page
+//! drew with them: the scrolling monitor sweep, the millimetre paper, the 12-lead
+//! sheet, the condition picker and the panels that explain what is on screen.
+//!
+//! The page's geometry constants are kept as they were: a 5 s sweep window at
+//! 4 px/mm, 25 mm/s paper, a 262 × 128 mm 12-lead sheet.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use wasm_bindgen::prelude::Closure;
+use wasm_bindgen::JsCast;
 use wasm_bindgen::JsValue;
-use web_sys::{Document, Window};
+use web_sys::{Document, Element, Window};
+
+use crate::conditions::{self, Condition};
+use crate::dom;
+use crate::draw;
+use crate::model_api;
+
+const MON_H: f64 = 200.0;
+const MON_PXMM: f64 = 4.0;
+const MON_WIN: f64 = 5.0;
+const MON_MID: f64 = 110.0;
+const STEP: f64 = 1.0 / 250.0;
+/// `LOOP` in the source: the rhythm generator's table is 240 s long.
+const LOOP: f64 = 240.0;
+
+struct Lab {
+    window: Window,
+    document: Document,
+    condition: String,
+    lead: String,
+    playing: bool,
+    speed: f64,
+    beep: bool,
+    sim_t: f64,
+    last_frame: f64,
+    mon_width: f64,
+    mon_last_t: f64,
+    mon_px: Option<f64>,
+    mon_py: f64,
+}
 
 pub fn start(window: &Window, document: &Document) -> Result<(), JsValue> {
-    let _ = (window, document);
-    Err(JsValue::from_str("ecg lab not implemented yet"))
+    let width = dom::qs(document, "#monWrap")
+        .map(|wrap| wrap.client_width() as f64)
+        .filter(|width| *width > 0.0)
+        .unwrap_or(880.0);
+
+    let state = Rc::new(RefCell::new(Lab {
+        window: window.clone(),
+        document: document.clone(),
+        condition: "normal".to_string(),
+        lead: "II".to_string(),
+        playing: true,
+        speed: 1.0,
+        beep: false,
+        sim_t: 0.0,
+        last_frame: window.performance().map(|p| p.now()).unwrap_or(0.0),
+        mon_width: width,
+        mon_last_t: 0.0,
+        mon_px: None,
+        mon_py: 0.0,
+    }));
+
+    {
+        let mut lab = state.borrow_mut();
+        lab.paint_paper();
+    }
+    build_picker(&state);
+    build_leads(&state);
+    wire_controls(&state);
+    {
+        let mut lab = state.borrow_mut();
+        lab.apply_condition("normal");
+    }
+    animate(&state);
+    Ok(())
+}
+
+/// One frame per animation frame, for ever: the page's `frame(now)`.
+fn animate(state: &Rc<RefCell<Lab>>) {
+    let next = Rc::clone(state);
+    let handle = Closure::<dyn FnMut(f64)>::new(move |now: f64| {
+        next.borrow_mut().tick(now);
+        animate(&next);
+    });
+    let window = state.borrow().window.clone();
+    let _ = window.request_animation_frame(handle.as_ref().unchecked_ref());
+    handle.forget();
+}
+
+// ---------------------------------------------------------------- the UI
+
+/// `buildUI()` for the conditions: one chip per condition, grouped.
+fn build_picker(state: &Rc<RefCell<Lab>>) {
+    let document = state.borrow().document.clone();
+    let Some(picker) = dom::qs(&document, "#picker") else {
+        return;
+    };
+    for group in conditions::groups() {
+        let Some(row) = dom::append(&document, &picker, "div", "grp", "") else {
+            continue;
+        };
+        dom::append(&document, &row, "span", "grp-label", group);
+        for condition in conditions::CONDITIONS.iter().filter(|c| c.group == group) {
+            let Some(chip) = dom::append(&document, &row, "button", "chip", condition.name) else {
+                continue;
+            };
+            let _ = chip.set_attribute("data-id", condition.id);
+            let id = condition.id.to_string();
+            let state = Rc::clone(state);
+            dom::on_click(&chip, move || {
+                state.borrow_mut().apply_condition(&id);
+            });
+        }
+    }
+}
+
+/// `buildUI()` for the leads.
+fn build_leads(state: &Rc<RefCell<Lab>>) {
+    let document = state.borrow().document.clone();
+    let Some(leads) = dom::qs(&document, "#leads") else {
+        return;
+    };
+    for lead in model_api::leads() {
+        let Some(button) = dom::append(&document, &leads, "button", "", lead) else {
+            continue;
+        };
+        let _ = button.set_attribute("data-l", lead);
+        let name = lead.to_string();
+        let state = Rc::clone(state);
+        dom::on_click(&button, move || {
+            state.borrow_mut().apply_lead(&name);
+        });
+    }
+}
+
+/// Pause, speed and the beep toggle, when the markup has them.
+fn wire_controls(state: &Rc<RefCell<Lab>>) {
+    let document = state.borrow().document.clone();
+    if let Some(button) = dom::qs(&document, "#playPause") {
+        let state = Rc::clone(state);
+        let label = button.clone();
+        dom::on_click(&button, move || {
+            let mut lab = state.borrow_mut();
+            lab.playing = !lab.playing;
+            let _ = label.set_text_content(Some(if lab.playing { "Pause" } else { "Play" }));
+        });
+    }
+    if let Some(slider) = dom::qs(&document, "#speed") {
+        let state = Rc::clone(state);
+        let callback = Closure::<dyn FnMut(web_sys::Event)>::new(move |_event: web_sys::Event| {
+            let speed = state.borrow().document.clone();
+            let value = dom::input_number(&speed, "#speed", 1.0).clamp(0.25, 4.0);
+            state.borrow_mut().speed = value;
+        });
+        let _ = slider.add_event_listener_with_callback("input", callback.as_ref().unchecked_ref());
+        callback.forget();
+    }
+    if let Some(button) = dom::qs(&document, "#beep") {
+        let state = Rc::clone(state);
+        let label = button.clone();
+        dom::on_click(&button, move || {
+            let mut lab = state.borrow_mut();
+            lab.beep = !lab.beep;
+            let _ = label.set_attribute("aria-pressed", if lab.beep { "true" } else { "false" });
+            let _ = label.set_text_content(Some(if lab.beep { "Beep on" } else { "Beep off" }));
+        });
+    }
+    if let Some(button) = dom::qs(&document, "#reset") {
+        let state = Rc::clone(state);
+        dom::on_click(&button, move || {
+            let mut lab = state.borrow_mut();
+            if let Some((canvas, context)) = dom::canvas_2d(&lab.document, "#monTrace") {
+                draw::clear(&canvas, &context);
+            }
+            lab.sim_t = 0.0;
+            lab.mon_last_t = 0.0;
+            lab.mon_px = None;
+        });
+    }
+}
+
+// ---------------------------------------------------------------- drawing
+
+impl Lab {
+    /// The page's `frame(now)`: advance the clock and extend the sweep.
+    fn tick(&mut self, now: f64) {
+        let dt = ((now - self.last_frame) / 1000.0).clamp(0.0, 0.1);
+        self.last_frame = now;
+        if self.playing {
+            self.sim_t += dt * self.speed;
+            if self.sim_t >= LOOP - 1.0 {
+                self.sim_t = 0.0;
+                self.mon_last_t = 0.0;
+            }
+            self.draw_monitor();
+        }
+    }
+
+    /// `drawMon()`: extend the trace to now, wrap at the window edge, and erase a
+    /// nib ahead of the cursor so the sweep reads clean.
+    fn draw_monitor(&mut self) {
+        let Some((_, context)) = dom::canvas_2d(&self.document, "#monTrace") else {
+            return;
+        };
+        let width = self.mon_width;
+        if width <= 0.0 {
+            return;
+        }
+        let mut start = self.mon_last_t;
+        if self.sim_t - start > MON_WIN {
+            start = self.sim_t - MON_WIN * 0.98;
+        }
+        let count = (((self.sim_t - start) / STEP).floor() as usize).max(0);
+        if count == 0 {
+            return;
+        }
+        let times: Vec<f64> = (1..=count).map(|i| start + STEP * i as f64).collect();
+        let values = model_api::sample(&self.condition, &self.lead, &times);
+
+        context.set_stroke_style_str(&dom::css_var(&self.window, "--trace"));
+        context.set_line_width(1.7);
+        context.set_line_join("round");
+        context.set_line_cap("round");
+        context.begin_path();
+        if let Some(px) = self.mon_px {
+            context.move_to(px, self.mon_py);
+        }
+        for (time, value) in times.iter().zip(values.iter()) {
+            let x = ((time % MON_WIN) / MON_WIN) * width;
+            let y = MON_MID - value * MON_PXMM * 10.0;
+            match self.mon_px {
+                Some(px) if x >= px => context.line_to(x, y),
+                _ => {
+                    context.stroke();
+                    context.begin_path();
+                    context.move_to(x, y);
+                }
+            }
+            self.mon_px = Some(x);
+            self.mon_py = y;
+        }
+        context.stroke();
+        if let Some(px) = self.mon_px {
+            context.clear_rect(px + 2.0, 0.0, 16.0, MON_H);
+            if px + 18.0 > width {
+                context.clear_rect(0.0, 0.0, px + 18.0 - width, MON_H);
+            }
+        }
+        self.mon_last_t = times.last().copied().unwrap_or(self.mon_last_t);
+    }
+
+    /// The paper under the sweep, drawn once.
+    fn paint_paper(&mut self) {
+        let width = self.mon_width;
+        let Some((canvas, context)) = dom::canvas_2d(&self.document, "#monGrid") else {
+            return;
+        };
+        let _ = draw::setup_canvas(&canvas, width, MON_H, dom::dpr(&self.window));
+        draw::grid(
+            &context,
+            width,
+            MON_H,
+            MON_PXMM,
+            &dom::css_var(&self.window, "--paper"),
+            &dom::css_var(&self.window, "--grid1"),
+            &dom::css_var(&self.window, "--grid2"),
+        );
+        if let Some((trace, _)) = dom::canvas_2d(&self.document, "#monTrace") {
+            let _ = draw::setup_canvas(&trace, width, MON_H, dom::dpr(&self.window));
+        }
+    }
+
+    /// `setCond(id)`: the model rebinds, every panel follows.
+    fn apply_condition(&mut self, id: &str) {
+        let Some(condition) = conditions::get(id) else {
+            return;
+        };
+        self.condition = condition.id.to_string();
+        dom::set_text(&self.document, "#monTitle", condition.name);
+        for chip in dom::qsa(&self.document, ".chip") {
+            let pressed = chip.get_attribute("data-id").as_deref() == Some(condition.id);
+            let _ = chip.set_attribute("aria-pressed", if pressed { "true" } else { "false" });
+        }
+        self.paint_readout(condition);
+        self.paint_info(condition);
+        self.paint_diag(condition);
+        self.paint_bpm(condition);
+        if let Some((canvas, context)) = dom::canvas_2d(&self.document, "#monTrace") {
+            draw::clear(&canvas, &context);
+        }
+        self.mon_px = None;
+        self.mon_last_t = (self.sim_t - MON_WIN * 0.98).max(0.0);
+        self.draw_monitor();
+        self.draw_sheet();
+        let lead = condition.lead.to_string();
+        self.apply_lead(&lead);
+    }
+
+    /// `setLead(L)`: which lead the monitor traces.
+    fn apply_lead(&mut self, lead: &str) {
+        self.lead = lead.to_string();
+        for button in dom::qsa(&self.document, "#leads button") {
+            let pressed = button.get_attribute("data-l").as_deref() == Some(lead);
+            let _ = button.set_attribute("aria-pressed", if pressed { "true" } else { "false" });
+        }
+        dom::set_text(&self.document, "#monLead", lead);
+        if let Some((canvas, context)) = dom::canvas_2d(&self.document, "#monTrace") {
+            draw::clear(&canvas, &context);
+        }
+        self.mon_px = None;
+        self.mon_last_t = (self.sim_t - MON_WIN * 0.98).max(0.0);
+        self.draw_monitor();
+    }
+
+    fn paint_readout(&self, condition: &Condition) {
+        const LABELS: [&str; 5] = ["Rate (bpm)", "Rhythm", "PR", "QRS", "QTc"];
+        let mut html = String::new();
+        for (index, value) in condition.read.iter().enumerate() {
+            let label = LABELS.get(index).copied().unwrap_or("");
+            html.push_str(&format!("<div><dt>{}</dt><dd>{}</dd></div>", escape(label), escape(value)));
+        }
+        dom::set_html(&self.document, "#readout", &html);
+    }
+
+    fn paint_info(&self, condition: &Condition) {
+        let mut html = format!(
+            "<h2>{}</h2><span class=\"tag\">{}</span><p>{}</p><h3>Key ECG features</h3><ul>",
+            escape(condition.name),
+            escape(condition.tag),
+            escape(condition.summary),
+        );
+        for item in condition.crit {
+            html.push_str(&format!("<li>{}</li>", escape(item)));
+        }
+        html.push_str(&format!(
+            "</ul><h3>Common causes</h3><p>{}</p><h3>Pearl</h3><p>{}</p>",
+            escape(condition.causes),
+            escape(condition.pearl),
+        ));
+        dom::set_html(&self.document, "#info", &html);
+    }
+
+    /// The conduction diagram's lamps, straight from the condition's `diag` flags
+    /// (`"1"` means on, an enum value like `"av"` names which node blocks).
+    fn paint_diag(&self, condition: &Condition) {
+        for lamp in [
+            "xAV", "xRB", "xLB", "acc", "ect", "flLoop", "flDot", "reLoop", "reDot", "injAnt", "injInf",
+            "injSub", "hbg", "venP",
+        ] {
+            let on = condition.diag.iter().any(|(key, _)| *key == lamp);
+            dom::toggle_class_all(&self.document, &format!("#{lamp}"), "on", on);
+        }
+        for (flag, selector) in [("af", "#afDots"), ("vf", "#vfDots")] {
+            let shown = condition.diag.iter().any(|(key, _)| *key == flag);
+            if let Some(element) = dom::qs(&self.document, selector) {
+                set_display(&element, if shown { "" } else { "none" });
+            }
+        }
+    }
+
+    /// `#rxBpm`: the badge follows the atrial rate, which is what the block
+    /// rhythms run at — their readout cell shows the ventricular rate instead.
+    fn paint_bpm(&self, condition: &Condition) {
+        if let Some(rate) = condition.atrial.or(condition.rate) {
+            dom::set_text(&self.document, "#rxBpm", &format!("{rate:.0}"));
+        }
+    }
+
+    /// `draw12()`: the 262 × 128 mm sheet, four rows at 25 mm/s.
+    fn draw_sheet(&mut self) {
+        let Some((canvas, _)) = dom::canvas_2d(&self.document, "#twCv") else {
+            return;
+        };
+        let wrap_width = dom::qs(&self.document, "#twWrap")
+            .map(|wrap| wrap.client_width() as f64)
+            .filter(|width| *width > 0.0)
+            .unwrap_or(880.0);
+        let pxmm = (wrap_width / 262.0).max(3.0);
+        let width = 262.0 * pxmm;
+        let height = 128.0 * pxmm;
+        let Some(context) = draw::setup_canvas(&canvas, width, height, dom::dpr(&self.window)) else {
+            return;
+        };
+        draw::grid(
+            &context,
+            width,
+            height,
+            pxmm,
+            &dom::css_var(&self.window, "--paper"),
+            &dom::css_var(&self.window, "--grid1"),
+            &dom::css_var(&self.window, "--grid2"),
+        );
+
+        let rows: [[&str; 4]; 3] = [
+            ["I", "aVR", "V1", "V4"],
+            ["II", "aVL", "V2", "V5"],
+            ["III", "aVF", "V3", "V6"],
+        ];
+        let trace = dom::css_var(&self.window, "--trace");
+        let ink = dom::css_var(&self.window, "--ink");
+        context.set_line_width(1.4);
+        context.set_line_join("round");
+        context.set_font("700 12px 'Atkinson Hyperlegible', system-ui, sans-serif");
+        context.set_text_baseline("middle");
+        context.set_text_align("left");
+
+        for row in 0..4 {
+            let baseline = (row as f64 * 30.0 + 18.0) * pxmm;
+            context.set_stroke_style_str(&trace);
+            context.begin_path();
+            context.move_to(pxmm, baseline);
+            context.line_to(3.0 * pxmm, baseline);
+            context.line_to(3.0 * pxmm, baseline - 10.0 * pxmm);
+            context.line_to(8.0 * pxmm, baseline - 10.0 * pxmm);
+            context.line_to(8.0 * pxmm, baseline);
+            context.line_to(10.0 * pxmm, baseline);
+            context.stroke();
+
+            let segments: Vec<(&str, f64, f64, f64)> = if row < 3 {
+                rows[row]
+                    .iter()
+                    .enumerate()
+                    .map(|(column, lead)| (*lead, 1.2 + 2.5 * column as f64, 2.5, 10.0 + 62.5 * column as f64))
+                    .collect()
+            } else {
+                vec![("II", 1.2, 10.0, 10.0)]
+            };
+
+            for (index, (lead, begin, duration, offset_mm)) in segments.iter().enumerate() {
+                let x0 = offset_mm * pxmm;
+                let pixels = (duration * 25.0 * pxmm).round().max(1.0) as usize;
+                let times: Vec<f64> = (0..=pixels).map(|x| begin + (x as f64) / (25.0 * pxmm)).collect();
+                let values = model_api::sample(&self.condition, lead, &times);
+                context.begin_path();
+                for (step, value) in values.iter().enumerate() {
+                    let x = x0 + step as f64;
+                    let y = baseline - value * 10.0 * pxmm;
+                    if step == 0 {
+                        context.move_to(x, y);
+                    } else {
+                        context.line_to(x, y);
+                    }
+                }
+                context.stroke();
+                if index > 0 {
+                    context.begin_path();
+                    context.move_to(x0, baseline - 4.0 * pxmm);
+                    context.line_to(x0, baseline + 4.0 * pxmm);
+                    context.stroke();
+                }
+                context.set_fill_style_str(&ink);
+                context.fill_text(lead, x0 + 1.5 * pxmm, baseline - 11.0 * pxmm).ok();
+            }
+        }
+    }
+}
+
+fn set_display(element: &Element, value: &str) {
+    if let Some(html) = element.dyn_ref::<web_sys::HtmlElement>() {
+        let _ = html.style().set_property("display", value);
+    }
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }

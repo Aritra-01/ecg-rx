@@ -1,0 +1,15 @@
+# The Rust here is rustup's GNU toolchain (stable-x86_64-pc-windows-gnu). Two
+# machine facts shape this file:
+#
+# 1. A standalone Rust install also exists and shadows `cargo`/`rustc` on PATH; it
+#    has no wasm32 std. Builds must use rustup's toolchain (see RUSTC below).
+# 2. rustup's bundled MinGW cannot link, so the *host* target points at the real
+#    MinGW-w64 (WinLibs POSIX/MSVCRT, installed with winget).
+#
+# Crucially this is scoped to the host target only: wasm32 builds must keep
+# rust-lld, so no global RUSTFLAGS anywhere (a `-Clinker` there breaks wasm).
+[build]
+rustc = "C:/Users/NEEL/.rustup/toolchains/stable-x86_64-pc-windows-gnu/bin/rustc.exe"
+
+[target.x86_64-pc-windows-gnu]
+linker = "C:/Users/NEEL/AppData/Local/Microsoft/WinGet/Packages/BrechtSanders.WinLibs.POSIX.MSVCRT_Microsoft.Winget.Source_8wekyb3d8bbwe/mingw64/bin/x86_64-w64-mingw32-gcc.exe"

@@ -1,0 +1,166 @@
+<!doctype html>
+<!-- ECG RX — interactive heart murmur teaching lab. Self-contained, no build step. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="application-name" content="ECG RX">
+<meta name="description" content="An interactive lab to learn heart murmurs: pick a condition and press Listen. The valves, the abnormal blood flow and the sound trace all move in time with what you hear.">
+<meta name="theme-color" content="#eef2f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1619" media="(prefers-color-scheme: dark)">
+<title>ECG RX — Heart Murmur Lab</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="heart-murmur-lab.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Heart Murmur Lab</h1>
+    <p class="sub">Choose a condition and press Listen. The valves, the abnormal blood flow and the sound trace all move in time with what you hear.</p>
+  </header>
+
+  <div class="rx-bar">
+    <span class="rx-live idle" id="rxStateWrap"><i></i><b id="rxState">Ready</b></span>
+    <span class="rx-sep"></span>
+    <span class="rx-hint"><kbd>Space</kbd> listen &nbsp;·&nbsp; <kbd>←</kbd><kbd>→</kbd> condition</span>
+    <span class="spacer"></span>
+    <span id="rxBpmWrap"><b id="rxBpm">68</b>&nbsp;bpm</span>
+  </div>
+
+  <nav class="labnav" aria-label="ECG RX labs">
+    <span class="labbrand">ECG RX</span>
+    <a href="index.html">ECG Lab</a>
+    <a href="heart-murmur-lab.html" aria-current="page">Heart Murmur Lab</a>
+  </nav>
+
+  <nav class="picker" id="picker" aria-label="Conditions"></nav>
+
+  <div class="grid">
+    <div class="col">
+      <section class="panel heartcard">
+        <div class="phase" aria-live="off"><b id="phaseName">Systole</b><span id="phaseText"></span></div>
+        <svg id="heart" viewBox="0 0 420 450" role="img" aria-label="Schematic heart showing chambers, valves and blood flow">
+          <defs>
+            <marker id="ah" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto-start-reverse"><path class="ahp" d="M0,0 L10,5 L0,10 z"/></marker>
+          </defs>
+          <g id="atria">
+            <rect class="ch d" x="70" y="118" width="125" height="97" rx="16"/>
+            <rect class="ch o" x="205" y="118" width="140" height="97" rx="16"/>
+          </g>
+          <g id="vents">
+            <path id="rv" class="ch d" d="M30,240 H195 V392 Q152,418 112,388 Q72,356 70,300 L70,282 Q34,282 30,262 Z"/>
+            <path class="ch o" d="M205,240 H385 V262 Q382,282 346,284 L346,322 Q342,396 276,424 Q228,440 205,408 Z"/>
+          </g>
+          <rect class="sept" x="195" y="118" width="10" height="97"/>
+          <rect class="sept" x="195" y="238" width="10" height="164"/>
+          <!-- AV channels -->
+          <rect class="chan d" x="80" y="206" width="105" height="40"/>
+          <rect class="chan o" x="215" y="206" width="120" height="40"/>
+          <path class="chanEdge d" d="M80,213 V243 M185,213 V243"/>
+          <path class="chanEdge" d="M215,213 V243 M335,213 V243"/>
+          <!-- HCM septum -->
+          <g id="d-hcm" class="defect"><path class="sept" d="M195,246 Q168,300 192,388 L208,388 Q236,300 205,246 Z"/><text class="dlabel" x="200" y="442">thickened septum</text></g>
+          <!-- vessels -->
+          <g id="vessels">
+            <path class="vw d" d="M45,240 V90" stroke-width="32"/>
+            <path class="vw d" d="M45,94 L16,52 M45,94 L76,54" stroke-width="20"/>
+            <path class="vw" d="M370,240 V75 Q370,35 330,35 H180 Q145,35 145,70 V98" stroke-width="32"/>
+            <g id="d-pda" class="defect"><path class="vw" d="M56,82 H134" stroke-width="13"/><path class="vl o" d="M52,82 H138" stroke-width="7"/><text class="dlabel" x="95" y="72">PDA</text></g>
+            <path class="vl d" d="M45,247 V90" stroke-width="25"/>
+            <path class="vl d" d="M45,94 L16,52 M45,94 L76,54" stroke-width="13"/>
+            <path class="vl o" d="M370,247 V75 Q370,35 330,35 H180 Q145,35 145,70 V98" stroke-width="25"/>
+            <g id="d-coa" class="defect"><path class="sept" d="M180,19 L190,31 L200,19 Z M180,51 L190,39 L200,51 Z"/><text class="dlabel" x="190" y="66">coarctation</text></g>
+          </g>
+          <!-- defects -->
+          <g id="d-asd" class="defect"><rect class="hole" x="192" y="150" width="16" height="28" rx="5"/><text class="dlabel" x="200" y="144">ASD</text></g>
+          <g id="d-vsd" class="defect"><rect class="hole" x="192" y="272" width="16" height="30" rx="5"/><text class="dlabel" x="200" y="318">VSD</text></g>
+          <!-- labels -->
+          <text class="clabel" x="132" y="173">RA</text>
+          <text class="clabel" x="276" y="173">LA</text>
+          <text class="clabel" x="132" y="335">RV</text>
+          <text class="clabel" x="276" y="350">LV</text>
+          <text class="vlabel" x="45" y="170">PA</text>
+          <text class="vlabel" x="370" y="170">Ao</text>
+          <text class="vlabel" x="46" y="64">lungs</text>
+          <text class="vlabel" x="145" y="112">body</text>
+          <g id="flow"></g>
+          <g id="valves"></g>
+          <g id="jets"></g>
+        </svg>
+        <div class="legend">
+          <span><i style="background:var(--oxy);border:1px solid var(--wall)"></i>Oxygen-rich</span>
+          <span><i style="background:var(--deoxy);border:1px solid var(--vwall)"></i>Oxygen-poor</span>
+          <span><i style="background:var(--jet)"></i>Turbulent flow (the murmur)</span>
+          <span><i style="background:var(--calc)"></i>Stiff, narrowed valve</span>
+          <button class="flowbtn" id="flowbtn" aria-pressed="true">Blood flow on</button>
+        </div>
+      </section>
+
+      <section class="panel pcgcard">
+        <div class="pcghead"><h3>Phonocardiogram</h3><span>One heartbeat, drawn from the sound you hear</span></div>
+        <canvas id="pcg" aria-label="Sound trace of one heartbeat"></canvas>
+      </section>
+    </div>
+
+    <div class="col">
+      <section class="panel ctrl">
+        <button class="play" id="play" aria-pressed="false">
+          <svg viewBox="0 0 24 24" id="playIcon" aria-hidden="true"><path fill="currentColor" d="M7 4.5v15l12-7.5z"/></svg>
+          <span id="playLabel">Listen</span>
+        </button>
+        <p class="hint">Use headphones: real heart sounds are low-pitched and phone speakers lose most of them. On iPhone, switch off silent mode.</p>
+        <div class="row"><label for="hr">Heart rate <b id="hrv">68</b> bpm</label><input type="range" id="hr" min="45" max="130" value="68"></div>
+        <div class="row"><label for="vol">Volume</label><input type="range" id="vol" min="0" max="100" value="70"></div>
+        <div class="row"><label for="mvol">Murmur level</label><input type="range" id="mvol" min="0" max="100" value="40"></div>
+        <div class="row"><label>Speed</label><div class="seg" id="speed" role="group" aria-label="Playback speed"><button data-sp="0.25" aria-pressed="false">0.25×</button><button data-sp="0.5" aria-pressed="true">0.5×</button><button data-sp="1" aria-pressed="false">1× real time</button></div></div>
+        <div class="lbl">Bedside maneuver</div>
+        <div class="seg" id="seg" role="group" aria-label="Maneuver"></div>
+        <p class="effect" id="effect"></p>
+      </section>
+
+      <section class="panel chest">
+        <h3>Where to listen</h3>
+        <div class="chestwrap">
+          <svg id="chestsvg" viewBox="0 0 200 200" aria-label="Chest with listening areas">
+            <path class="torso" d="M80,4 V20 Q50,24 30,42 L22,196 H178 L170,42 Q150,24 120,20 V4"/>
+            <rect class="bone" x="93" y="34" width="14" height="100" rx="5"/>
+            <path class="bone" d="M95,34 L46,28 M105,34 L154,28"/>
+            <path class="bone" d="M93,62 Q62,58 40,70 M107,62 Q138,58 160,70 M93,86 Q60,84 38,98 M107,86 Q140,84 162,98 M93,110 Q60,110 36,126 M107,110 Q140,110 164,126 M95,132 Q62,136 36,154 M105,132 Q138,136 164,154"/>
+            <path id="r-carotid" class="rad" d="M82,42 Q78,26 84,8"/>
+            <path id="r-leftneck" class="rad" d="M118,42 Q122,26 116,8"/>
+            <path id="r-axilla" class="rad" d="M158,118 Q172,110 184,96"/>
+            <path id="r-back" class="rad" d="M128,52 Q160,42 190,56"/>
+            <path id="r-lsb" class="rad" d="M120,86 Q124,104 136,118"/>
+            <path id="r-rsb" class="rad" d="M102,104 H76"/>
+            <text id="t-carotid" class="radt" x="62" y="14">carotids</text>
+            <text id="t-leftneck" class="radt" x="124" y="12">left neck</text>
+            <text id="t-axilla" class="radt" x="160" y="92">axilla</text>
+            <text id="t-back" class="radt" x="164" y="42">back</text>
+            <text id="t-lsb" class="radt" x="130" y="132">toward apex</text>
+            <text id="t-rsb" class="radt" x="44" y="100">right border</text>
+            <g id="sites"></g>
+          </svg>
+          <div>
+            <div class="sitename" id="siteName"></div>
+            <div class="sitewhere" id="siteWhere"></div>
+            <div class="siteloud" id="siteLoud"></div>
+            <div class="tapnote">Tap a circle to move the stethoscope. The red ring marks the best spot.</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel info" id="info" aria-live="polite"></section>
+    </div>
+  </div>
+  <p class="foot">Sounds are synthesised to show timing, shape and pitch. They are teaching models, not recordings of patients, and not a substitute for clinical training.</p>
+</div>
+
+<script type="module">import init from './pkg/ecg_rx_app.js'; init().catch((error) => console.error('ecg-rx: failed to start', error));</script>
+
+<script type="module">import init from './pkg/ecg_rx_app.js'; init().catch((error) => console.error('ecg-rx: failed to start', error));</script>
+
+</body>
+</html>

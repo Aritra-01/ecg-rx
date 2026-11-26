@@ -1,0 +1,155 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "C:\\Users\\NEEL\\Downloads\\DSH\\ECG-RX",
+  "unit": "model/",
+  "language": "ts",
+  "kind": "wasm",
+  "crate_name": "model-rs",
+  "exports": [
+    {
+      "name": "conditionIds",
+      "file": "model/ecg-core.mjs",
+      "line": 303,
+      "params": [],
+      "returns": "unknown",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "leadIds",
+      "file": "model/ecg-core.mjs",
+      "line": 308,
+      "params": [],
+      "returns": "unknown",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "rngValues",
+      "file": "model/ecg-core.mjs",
+      "line": 313,
+      "params": [
+        {
+          "name": "seed",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "count",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "unknown",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "morphology",
+      "file": "model/ecg-core.mjs",
+      "line": 321,
+      "params": [
+        {
+          "name": "condId",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "unknown",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "rhythm",
+      "file": "model/ecg-core.mjs",
+      "line": 329,
+      "params": [
+        {
+          "name": "condId",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "unknown",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "sampleSeries",
+      "file": "model/ecg-core.mjs",
+      "line": 340,
+      "params": [
+        {
+          "name": "condId",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "lead",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "times",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "unknown",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "baselineSeries",
+      "file": "model/ecg-core.mjs",
+      "line": 346,
+      "params": [
+        {
+          "name": "condId",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "lead",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "times",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "unknown",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [],
+  "float_tolerance": 1e-12
+}

@@ -1,0 +1,127 @@
+<!doctype html>
+<!-- ECG RX — interactive ECG teaching lab. Self-contained, no build step. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="application-name" content="ECG RX">
+<meta name="description" content="An interactive ECG lab: pick a cardiac condition and watch the monitor, the conduction system and the 12-lead ECG respond in real time, all driven by the same simulated heart.">
+<meta name="theme-color" content="#eef2f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1619" media="(prefers-color-scheme: dark)">
+<title>ECG RX — ECG Lab</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="index.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>ECG Lab</h1>
+    <p class="sub">Pick a condition to see how it changes the ECG. The monitor, the conduction system and the 12‑lead all come from the same simulated heart.</p>
+  </header>
+
+  <div class="rx-bar">
+    <span class="rx-live"><i></i><b id="rxBpm">72</b>&nbsp;bpm</span>
+    <span class="rx-sep"></span>
+    <span class="rx-hint"><kbd>Space</kbd> pause &nbsp;·&nbsp; <kbd>←</kbd><kbd>→</kbd> condition &nbsp;·&nbsp; <kbd>1</kbd>–<kbd>9</kbd> lead</span>
+    <span class="spacer"></span>
+    <button class="tog" id="rxTour" aria-pressed="false">Auto-tour</button>
+  </div>
+
+  <nav class="labnav" aria-label="ECG RX labs">
+    <span class="labbrand">ECG RX</span>
+    <a href="index.html" aria-current="page">ECG Lab</a>
+    <a href="heart-murmur-lab.html">Heart Murmur Lab</a>
+  </nav>
+
+  <nav class="picker" id="picker" aria-label="Conditions"></nav>
+
+  <div class="grid">
+    <div class="col">
+      <section class="panel mon">
+        <div class="phead"><h3 id="monTitle">Monitor</h3><span>25 mm/s, 10 mm/mV</span></div>
+        <div class="leads" id="leads" role="group" aria-label="Lead"></div>
+        <div class="monwrap" id="monWrap">
+          <canvas id="monGrid"></canvas><canvas id="monTrace"></canvas>
+          <div class="monlabel" id="monLead">II</div>
+        </div>
+        <div class="ctrls">
+          <button class="play" id="play" aria-pressed="true"><svg viewBox="0 0 24 24" id="playIcon" aria-hidden="true"><path fill="currentColor" d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg><span id="playLabel">Pause</span></button>
+          <div class="seg" id="speed" role="group" aria-label="Speed"><button data-sp="0.5" aria-pressed="false">0.5×</button><button data-sp="1" aria-pressed="true">1×</button></div>
+          <span class="spacer"></span>
+          <button class="tog" id="beep" aria-pressed="false">Beep off</button>
+        </div>
+        <dl class="readout" id="readout"></dl>
+      </section>
+
+      <section class="panel beat">
+        <div class="phead"><h3 id="beatTitle">Beat anatomy</h3><span>One beat, enlarged, with intervals</span></div>
+        <div class="beatwrap"><canvas id="beatCv"></canvas></div>
+      </section>
+
+      <section class="panel twelve">
+        <div class="phead"><h3>12‑lead ECG</h3><span>Swipe sideways on small screens</span></div>
+        <div class="twwrap" id="twWrap"><canvas id="twCv"></canvas></div>
+      </section>
+    </div>
+
+    <div class="col">
+      <section class="panel cond">
+        <div class="phead"><h3>Conduction system</h3><span>Lights up with each impulse</span></div>
+        <svg id="condsvg" viewBox="0 0 300 270" aria-label="Heart conduction system">
+          <path id="hbg" class="hbg" d="M150,262 C80,232 30,180 30,120 C30,60 70,24 120,30 C135,32 145,40 150,48 C155,40 165,32 180,30 C230,24 270,60 270,120 C270,180 220,232 150,262 Z"/>
+          <ellipse class="atr" cx="100" cy="80" rx="50" ry="36"/>
+          <ellipse class="atr" cx="200" cy="80" rx="50" ry="36"/>
+          <path id="venP" class="ven" d="M50,135 Q150,118 250,135 C248,190 210,228 150,252 C90,228 52,190 50,135Z"/>
+          <g id="gAtr" class="glw f"><ellipse cx="100" cy="80" rx="50" ry="36"/><ellipse cx="200" cy="80" rx="50" ry="36"/></g>
+          <path id="gVen" class="glw f" d="M50,135 Q150,118 250,135 C248,190 210,228 150,252 C90,228 52,190 50,135Z"/>
+          <ellipse id="injAnt" class="inj" cx="196" cy="180" rx="34" ry="30"/>
+          <ellipse id="injInf" class="inj" cx="150" cy="226" rx="48" ry="18"/>
+          <path id="injSub" class="inj" d="M66,145 Q150,130 234,145 C230,180 205,208 150,232 C95,208 70,180 66,145Z" style="fill-opacity:.12;stroke-dasharray:5 4"/>
+          <path class="tract" d="M72,58 Q110,100 150,128 M78,54 Q140,34 200,62"/>
+          <path id="gTract" class="glw s" d="M72,58 Q110,100 150,128 M78,54 Q140,34 200,62"/>
+          <path class="tract" d="M150,135 V158"/>
+          <path class="tract" id="rbP" d="M150,158 Q130,190 100,226"/>
+          <path class="tract" d="M150,158 Q175,185 205,225 M158,168 Q192,176 228,192"/>
+          <path id="gHis" class="glw s" d="M150,135 V158"/>
+          <path id="gRB" class="glw s" d="M150,158 Q130,190 100,226"/>
+          <path id="gLB" class="glw s" d="M150,158 Q175,185 205,225 M158,168 Q192,176 228,192"/>
+          <path id="acc" class="acc" d="M236,104 Q252,124 240,150"/>
+          <path id="gAcc" class="glw s" d="M236,104 Q252,124 240,150"/>
+          <circle class="node" cx="72" cy="58" r="7"/><circle class="node" cx="150" cy="128" r="7"/>
+          <circle id="gSA" class="glw f" cx="72" cy="58" r="9"/>
+          <circle id="gAV" class="glw f" cx="150" cy="128" r="9"/>
+          <circle id="gBlockAV" class="glw b" cx="150" cy="128" r="11"/>
+          <circle id="gBlockHis" class="glw b" cx="150" cy="150" r="10"/>
+          <path id="xAV" class="xmark" d="M141,119 L159,137 M159,119 L141,137"/>
+          <path id="xRB" class="xmark" d="M112,186 L128,202 M128,186 L112,202"/>
+          <path id="xLB" class="xmark" d="M170,180 L186,196 M186,180 L170,196"/>
+          <circle id="ect" class="ect" cx="204" cy="212" r="9"/>
+          <circle id="gEct" class="glw f" cx="204" cy="212" r="9"/>
+          <circle id="flLoop" class="loop" cx="98" cy="84" r="24"/><circle id="flDot" class="mdot" r="5"/>
+          <circle id="reLoop" class="loop" cx="150" cy="128" r="16"/><circle id="reDot" class="mdot" r="4.5"/>
+          <g id="afDots" class="sdots" style="display:none"></g>
+          <g id="vfDots" class="sdots" style="display:none"></g>
+          <text class="dl" x="40" y="44">SA node</text>
+          <text class="dl" x="160" y="122">AV node</text>
+          <text class="dl" x="156" y="152">His</text>
+          <text class="dl" x="72" y="244">RBB</text>
+          <text class="dl" x="212" y="240">LBB</text>
+        </svg>
+        <p class="condnote" id="condNote"></p>
+      </section>
+
+      <section class="panel info" id="info" aria-live="polite"></section>
+    </div>
+  </div>
+  <p class="foot">Waveforms are simulated to teach typical patterns. Real ECGs vary between patients; always interpret alongside the clinical picture. For learning only.</p>
+</div>
+
+<script type="module">import init from './pkg/ecg_rx_app.js'; init().catch((error) => console.error('ecg-rx: failed to start', error));</script>
+
+<script type="module">import init from './pkg/ecg_rx_app.js'; init().catch((error) => console.error('ecg-rx: failed to start', error));</script>
+
+</body>
+</html>

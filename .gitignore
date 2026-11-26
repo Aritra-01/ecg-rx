@@ -15,3 +15,14 @@ node_modules/
 qa/
 _*.html
 _*.png
+
+# Rust (the port)
+rust/app/target/
+rust/*/target/
+rust/.scratch/
+target/
+*.log
+rngdump.txt
+
+# Cargo lock files inside the ported crates: the workspace is not shipped
+rust/**/Cargo.lock

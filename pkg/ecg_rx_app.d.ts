@@ -13,7 +13,8 @@ export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly start: () => void;
     readonly wasm_bindgen_8cb47e79d6a7b576___convert__closures_____invoke___f64______true_: (a: number, b: number, c: number) => void;
-    readonly wasm_bindgen_8cb47e79d6a7b576___convert__closures_____invoke___web_sys_5abea66c6da17161___features__gen_Event__Event______true_: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_8cb47e79d6a7b576___convert__closures_____invoke___web_sys_5abea66c6da17161___features__gen_KeyboardEvent__KeyboardEvent______true_: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_8cb47e79d6a7b576___convert__closures_____invoke___web_sys_5abea66c6da17161___features__gen_KeyboardEvent__KeyboardEvent______true__3: (a: number, b: number, c: any) => void;
     readonly wasm_bindgen_8cb47e79d6a7b576___convert__closures_____invoke_______true_: (a: number, b: number) => void;
     readonly __wbindgen_exn_store: (a: number) => void;
     readonly __externref_table_alloc: () => number;

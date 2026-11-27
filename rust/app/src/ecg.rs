@@ -6,7 +6,7 @@
 //! sheet, the condition picker and the panels that explain what is on screen.
 //!
 //! The page's geometry constants are kept as they were: a 5 s sweep window at
-//! 4 px/mm, 25 mm/s paper, a 262 × 128 mm 12-lead sheet.
+//! 4 px/mm, 25 mm/s paper, a 262 Ã— 128 mm 12-lead sheet.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -28,6 +28,8 @@ const MON_MID: f64 = 110.0;
 const STEP: f64 = 1.0 / 250.0;
 /// `LOOP` in the source: the rhythm generator's table is 240 s long.
 const LOOP: f64 = 240.0;
+/// The page's auto-tour dwell, in milliseconds.
+const TOUR_STEP_MS: f64 = 5200.0;
 
 /// The rhythm's events, parsed once per condition so the glow can binary-search
 /// them every frame instead of re-reading JSON.
@@ -61,6 +63,9 @@ struct Lab {
     mon_px: Option<f64>,
     mon_py: f64,
     rhythm: RhythmCache,
+    tour_on: bool,
+    tour_next: f64,
+    beep_context: Option<web_sys::AudioContext>,
 }
 
 pub fn start(window: &Window, document: &Document) -> Result<(), JsValue> {
@@ -84,6 +89,9 @@ pub fn start(window: &Window, document: &Document) -> Result<(), JsValue> {
         mon_px: None,
         mon_py: 0.0,
         rhythm: RhythmCache::default(),
+        tour_on: false,
+        tour_next: 0.0,
+        beep_context: None,
     }));
 
     {
@@ -94,8 +102,11 @@ pub fn start(window: &Window, document: &Document) -> Result<(), JsValue> {
     build_leads(&state);
     wire_controls(&state);
     {
+        let hash = window.location().hash().unwrap_or_default();
+        let requested = hash.trim_start_matches('#').to_string();
+        let id = if conditions::get(&requested).is_some() { requested } else { "normal".to_string() };
         let mut lab = state.borrow_mut();
-        lab.apply_condition("normal");
+        lab.apply_condition(&id);
     }
     animate(&state);
     Ok(())
@@ -159,72 +170,237 @@ fn build_leads(state: &Rc<RefCell<Lab>>) {
     }
 }
 
-/// Pause, speed and the beep toggle, when the markup has them.
+/// Pause/play, the speed segments, the beep, the auto-tour, the keyboard and the
+/// deep link â€” every control the page had, wired to the ids it actually ships.
 fn wire_controls(state: &Rc<RefCell<Lab>>) {
     let document = state.borrow().document.clone();
-    if let Some(button) = dom::qs(&document, "#playPause") {
+
+    // Pause / play: the label and the icon swap, as the page did.
+    if let Some(button) = dom::qs(&document, "#play") {
         let state = Rc::clone(state);
-        let label = button.clone();
+        let handle = button.clone();
         dom::on_click(&button, move || {
-            let mut lab = state.borrow_mut();
-            lab.playing = !lab.playing;
-            let _ = label.set_text_content(Some(if lab.playing { "Pause" } else { "Play" }));
+            {
+                let mut lab = state.borrow_mut();
+                lab.playing = !lab.playing;
+                lab.tour_on = false;
+                dom::set_text(&lab.document, "#playLabel", if lab.playing { "Pause" } else { "Play" });
+                let icon = if lab.playing {
+                    "<path fill=\"currentColor\" d=\"M6 4h4v16H6zM14 4h4v16h-4z\"/>"
+                } else {
+                    "<path fill=\"currentColor\" d=\"M7 4.5v15l12-7.5z\"/>"
+                };
+                dom::set_html(&lab.document, "#playIcon", icon);
+            }
+            let lab = state.borrow();
+            let _ = handle.set_attribute("aria-pressed", if lab.playing { "true" } else { "false" });
+            if !lab.playing {
+                dom::set_text(&lab.document, "#rxTour", "Auto-tour");
+                let _ = dom::qs(&lab.document, "#rxTour").map(|b| b.set_attribute("aria-pressed", "false"));
+            }
         });
     }
-    if let Some(slider) = dom::qs(&document, "#speed") {
+
+    // Speed: a segmented control of `data-sp` buttons, not a slider.
+    for segment in dom::qsa(&document, "#speed button") {
         let state = Rc::clone(state);
-        let callback = Closure::<dyn FnMut(web_sys::Event)>::new(move |_event: web_sys::Event| {
-            let speed = state.borrow().document.clone();
-            let value = dom::input_number(&speed, "#speed", 1.0).clamp(0.25, 4.0);
-            state.borrow_mut().speed = value;
+        let pressed = segment.clone();
+        dom::on_click(&segment, move || {
+            let mut lab = state.borrow_mut();
+            if let Some(value) = pressed.get_attribute("data-sp").and_then(|value| value.parse::<f64>().ok()) {
+                lab.speed = value.clamp(0.25, 4.0);
+            }
+            for button in dom::qsa(&lab.document, "#speed button") {
+                let on = button.get_attribute("data-sp") == pressed.get_attribute("data-sp");
+                let _ = button.set_attribute("aria-pressed", if on { "true" } else { "false" });
+            }
         });
-        let _ = slider.add_event_listener_with_callback("input", callback.as_ref().unchecked_ref());
-        callback.forget();
     }
+
+    // Beep: the click is the user gesture the audio context needs.
     if let Some(button) = dom::qs(&document, "#beep") {
         let state = Rc::clone(state);
-        let label = button.clone();
+        let handle = button.clone();
         dom::on_click(&button, move || {
             let mut lab = state.borrow_mut();
+            if lab.beep_context.is_none() {
+                if let Ok(context) = web_sys::AudioContext::new() {
+                    let _ = context.resume();
+                    lab.beep_context = Some(context);
+                }
+            }
             lab.beep = !lab.beep;
-            let _ = label.set_attribute("aria-pressed", if lab.beep { "true" } else { "false" });
-            let _ = label.set_text_content(Some(if lab.beep { "Beep on" } else { "Beep off" }));
+            let _ = handle.set_attribute("aria-pressed", if lab.beep { "true" } else { "false" });
+            let _ = handle.set_text_content(Some(if lab.beep { "Beep on" } else { "Beep off" }));
+            if lab.beep {
+                lab.beep_once();
+            }
         });
     }
-    if let Some(button) = dom::qs(&document, "#reset") {
+
+    // Auto-tour: the page used setInterval(5200); the frame loop drives it here.
+    if let Some(button) = dom::qs(&document, "#rxTour") {
         let state = Rc::clone(state);
+        let handle = button.clone();
         dom::on_click(&button, move || {
             let mut lab = state.borrow_mut();
-            if let Some((canvas, context)) = dom::canvas_2d(&lab.document, "#monTrace") {
-                draw::clear(&canvas, &context);
-            }
-            lab.sim_t = 0.0;
-            lab.mon_last_t = 0.0;
-            lab.mon_px = None;
+            lab.tour_on = !lab.tour_on;
+            lab.tour_next = lab.last_frame + TOUR_STEP_MS;
+            let _ = handle.set_attribute("aria-pressed", if lab.tour_on { "true" } else { "false" });
+            let _ = handle.set_text_content(Some(if lab.tour_on { "Stop tour" } else { "Auto-tour" }));
         });
+    }
+
+    // Keyboard: space pauses, arrows step the condition, 1â€“9 pick a lead.
+    {
+        let state = Rc::clone(state);
+        let callback = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |event: web_sys::KeyboardEvent| {
+            let target = event.target();
+            let tag = target
+                .and_then(|node| node.dyn_into::<web_sys::Element>().ok())
+                .map(|element| element.tag_name())
+                .unwrap_or_default();
+            if matches!(tag.as_str(), "INPUT" | "TEXTAREA" | "SELECT") || event.ctrl_key() || event.meta_key() || event.alt_key() {
+                return;
+            }
+            let mut lab = state.borrow_mut();
+            match event.key().as_str() {
+                " " => {
+                    if tag == "BUTTON" {
+                        return;
+                    }
+                    event.prevent_default();
+                    lab.playing = !lab.playing;
+                    lab.tour_on = false;
+                    dom::set_text(&lab.document, "#rxTour", "Auto-tour");
+                    dom::set_text(&lab.document, "#playLabel", if lab.playing { "Pause" } else { "Play" });
+                }
+                "ArrowRight" | "ArrowLeft" => {
+                    event.prevent_default();
+                    lab.step_condition(if event.key() == "ArrowRight" { 1 } else { -1 }, false);
+                }
+                key if key.len() == 1 && key.as_bytes()[0].is_ascii_digit() && key != "0" => {
+                    let index = (key.as_bytes()[0] - b'1') as usize;
+                    if let Some(lead) = model_api::leads().get(index).copied() {
+                        event.prevent_default();
+                        lab.apply_lead(lead);
+                        lab.tour_on = false;
+                    }
+                }
+                _ => {}
+            }
+        });
+        let _ = document.add_event_listener_with_callback("keydown", callback.as_ref().unchecked_ref());
+        callback.forget();
+    }
+
+    // Deep links: `#af` selects a condition, and hash edits while open follow.
+    {
+        let listener_state = Rc::clone(state);
+        let inner = Rc::clone(state);
+        let callback = Closure::<dyn FnMut(web_sys::Event)>::new(move |_event: web_sys::Event| {
+            let hash = inner.borrow().window.location().hash().unwrap_or_default();
+            let id = hash.trim_start_matches('#').to_string();
+            if !id.is_empty() && conditions::get(&id).is_some() {
+                inner.borrow_mut().apply_condition(&id);
+            }
+        });
+        let window = listener_state.borrow().window.clone();
+        let _ = window.add_event_listener_with_callback("hashchange", callback.as_ref().unchecked_ref());
+        callback.forget();
     }
 }
 
 // ---------------------------------------------------------------- drawing
 
 impl Lab {
+    /// The page's `beep()`: an 880 Hz blip with a 5 ms attack and an 80 ms decay.
+    fn beep_once(&self) {
+        let Some(context) = &self.beep_context else {
+            return;
+        };
+        let Ok(oscillator) = context.create_oscillator() else {
+            return;
+        };
+        let Ok(gain) = context.create_gain() else {
+            return;
+        };
+        let start = context.current_time();
+        oscillator.frequency().set_value(880.0);
+        let level = gain.gain();
+        level.set_value_at_time(0.0001, start);
+        let _ = level.exponential_ramp_to_value_at_time(0.25, start + 0.005);
+        let _ = level.exponential_ramp_to_value_at_time(0.0001, start + 0.08);
+        use wasm_bindgen::JsCast as _;
+        let oscillator_node: &web_sys::AudioNode = oscillator.as_ref();
+        let gain_node: &web_sys::AudioNode = gain.as_ref();
+        let destination_node = context.destination();
+        let destination: &web_sys::AudioNode = destination_node.as_ref();
+        if oscillator_node.connect_with_audio_node(gain_node).is_err() {
+            return;
+        }
+        if gain_node.connect_with_audio_node(destination).is_err() {
+            return;
+        }
+        let source: &web_sys::AudioScheduledSourceNode = oscillator.as_ref();
+        let _ = source.start_with_when(start);
+        let _ = source.stop_with_when(start + 0.1);
+    }
+
+    /// Steps to the next or previous condition, wrapping. The tour keeps running;
+    /// a key press stops it.
+    fn step_condition(&mut self, delta: i32, keep_tour: bool) {
+        let ids = model_api::conditions();
+        if ids.is_empty() {
+            return;
+        }
+        let current = ids.iter().position(|id| *id == self.condition).unwrap_or(0) as i32;
+        let next = (current + delta).rem_euclid(ids.len() as i32) as usize;
+        let id = ids[next].to_string();
+        let was_touring = self.tour_on;
+        self.apply_condition(&id);
+        if keep_tour {
+            self.tour_on = was_touring;
+            return;
+        }
+        self.tour_on = false;
+        dom::set_text(&self.document, "#rxTour", "Auto-tour");
+        if let Some(button) = dom::qs(&self.document, "#rxTour") {
+            let _ = button.set_attribute("aria-pressed", "false");
+        }
+    }
     /// The page's `frame(now)`: advance the clock and extend the sweep.
     fn tick(&mut self, now: f64) {
         let dt = ((now - self.last_frame) / 1000.0).clamp(0.0, 0.1);
         self.last_frame = now;
         if self.playing {
+            let previous = self.sim_t;
             self.sim_t += dt * self.speed;
             if self.sim_t >= LOOP - 1.0 {
                 self.sim_t = 0.0;
                 self.mon_last_t = 0.0;
             }
             self.draw_monitor();
+            if self.beep && self.beep_context.is_some() {
+                let crossed = self
+                    .rhythm
+                    .ventricular
+                    .iter()
+                    .any(|(t0, ..)| *t0 > previous && *t0 <= self.sim_t);
+                if crossed {
+                    self.beep_once();
+                }
+            }
+        }
+        if self.tour_on && now >= self.tour_next {
+            self.tour_next = now + TOUR_STEP_MS;
+            self.step_condition(1, true);
         }
         self.update_diag();
     }
 
     /// `updateDiag(t)`: the conduction diagram's lamps follow the rhythm's own
-    /// events — the SA node fires, the AV node pauses, the bundle branches light
+    /// events â€” the SA node fires, the AV node pauses, the bundle branches light
     /// as the impulse arrives, and the flutter/re-entry dots orbit.
     fn update_diag(&self) {
         let Some(condition) = conditions::get(&self.condition) else {
@@ -408,6 +584,10 @@ impl Lab {
         self.draw_sheet();
         let lead = condition.lead.to_string();
         self.apply_lead(&lead);
+        // The page kept a shareable deep link in the hash.
+        if let Ok(history) = self.window.history() {
+            let _ = history.replace_state_with_url(&JsValue::NULL, "", Some(&format!("#{}", condition.id)));
+        }
     }
 
     /// `setLead(L)`: which lead the monitor traces.
@@ -472,15 +652,19 @@ impl Lab {
         }
     }
 
-    /// `#rxBpm`: the badge follows the atrial rate, which is what the block
-    /// rhythms run at — their readout cell shows the ventricular rate instead.
+    /// `#rxBpm`: the badge follows the atrial rate; the arrest rhythms show a dash,
+    /// exactly as the page did.
     fn paint_bpm(&self, condition: &Condition) {
+        if matches!(condition.rhythm_type, "vf" | "asys") {
+            dom::set_text(&self.document, "#rxBpm", "\u{2014}");
+            return;
+        }
         if let Some(rate) = condition.atrial.or(condition.rate) {
             dom::set_text(&self.document, "#rxBpm", &format!("{rate:.0}"));
         }
     }
 
-    /// `draw12()`: the 262 × 128 mm sheet, four rows at 25 mm/s.
+    /// `draw12()`: the 262 Ã— 128 mm sheet, four rows at 25 mm/s.
     fn draw_sheet(&mut self) {
         let Some((canvas, _)) = dom::canvas_2d(&self.document, "#twCv") else {
             return;
@@ -602,7 +786,7 @@ fn set_glow(document: &Document, selector: &str, value: f64) {
 }
 
 /// Sets one element's opacity. The lamps are SVG `<g>` / `<circle>`, which are not
-/// `HtmlElement`s — casting to one silently does nothing — so the style is written
+/// `HtmlElement`s â€” casting to one silently does nothing â€” so the style is written
 /// through the `style` attribute, which both HTML and SVG accept.
 fn set_opacity(element: &web_sys::Element, value: f64) {
     let _ = element.set_attribute("style", &format!("opacity:{value:.2}"));
@@ -625,3 +809,4 @@ fn set_display(element: &Element, value: &str) {
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
+

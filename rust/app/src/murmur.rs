@@ -1,4 +1,4 @@
-//! The heart-murmur phonocardiogram lab.
+﻿//! The heart-murmur phonocardiogram lab.
 //!
 //! The acoustics live in the ported model (`murmur-core`, gate-green against 4111
 //! recorded cases) and the sound itself is rendered by `crate::audio` from the
@@ -24,7 +24,7 @@ const PCG_H: f64 = 160.0;
 /// scheduling is sample-accurate; this only decides when we tell it.
 const HORIZON: f64 = 0.75;
 
-/// The five auscultation sites, with the page's own coordinates on its 200 × 200
+/// The five auscultation sites, with the page's own coordinates on its 200 Ã— 200
 /// chest drawing (the model carries the weights, the drawing carries the places).
 const SITES: [(&str, &str, &str, f64, f64); 5] = [
     ("A", "Aortic area", "2nd right intercostal space at the sternal border", 82.0, 52.0),
@@ -53,6 +53,7 @@ struct Lab {
     hr: f64,
     volume: f64,
     murmur_level: f64,
+    speed: f64,
     clock: f64,
     last_frame: f64,
     audio: Option<Audio>,
@@ -76,6 +77,7 @@ pub fn start(window: &Window, document: &Document) -> Result<(), JsValue> {
         hr,
         volume: dom::input_number(document, "#vol", 70.0) / 100.0,
         murmur_level: dom::input_number(document, "#mvol", 40.0) / 100.0,
+        speed: 0.5,
         clock: 0.0,
         last_frame: window.performance().map(|p| p.now()).unwrap_or(0.0),
         audio: None,
@@ -85,6 +87,7 @@ pub fn start(window: &Window, document: &Document) -> Result<(), JsValue> {
     build_picker(&state);
     build_sites(&state);
     build_maneuvers(&state);
+    build_valves(&state);
     wire_controls(&state);
     {
         let site = state.borrow().site.clone();
@@ -110,7 +113,7 @@ fn first_of(value: Result<serde_json::Value, String>, fallback: &str) -> String 
 }
 
 /// The model's own id list, as chips. The labels are the cfg's clinical shorthand
-/// (`mr` is mitral regurgitation, `asd` an atrial septal defect) — the same letters
+/// (`mr` is mitral regurgitation, `asd` an atrial septal defect) â€” the same letters
 /// the page uses in its prose.
 fn build_picker(state: &Rc<RefCell<Lab>>) {
     let document = state.borrow().document.clone();
@@ -211,9 +214,92 @@ fn wire_controls(state: &Rc<RefCell<Lab>>) {
         let _ = slider.add_event_listener_with_callback("input", callback.as_ref().unchecked_ref());
         callback.forget();
     }
+
+    // Speed: a segmented control of `data-sp` buttons, which also sets the jet
+    // animation cadence the page exposed as `--jd`.
+    for segment in dom::qsa(&document, "#speed button") {
+        let state = Rc::clone(state);
+        let pressed = segment.clone();
+        dom::on_click(&segment, move || {
+            let mut lab = state.borrow_mut();
+            if let Some(value) = pressed.get_attribute("data-sp").and_then(|value| value.parse::<f64>().ok()) {
+                lab.speed = value.clamp(0.25, 4.0);
+            }
+            for button in dom::qsa(&lab.document, "#speed button") {
+                let on = button.get_attribute("data-sp") == pressed.get_attribute("data-sp");
+                let _ = button.set_attribute("aria-pressed", if on { "true" } else { "false" });
+            }
+            if let Some(jets) = dom::qs(&lab.document, "#jets").and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok()) {
+                let _ = jets.style().set_property("--jd", &format!("{:.2}s", 0.45 / lab.speed));
+            }
+        });
+    }
+
+    // Blood-flow overlay.
+    if let Some(button) = dom::qs(&document, "#flowbtn") {
+        let state = Rc::clone(state);
+        let handle = button.clone();
+        dom::on_click(&button, move || {
+            let lab = state.borrow();
+            let on = handle.get_attribute("aria-pressed").as_deref() != Some("true");
+            let _ = handle.set_attribute("aria-pressed", if on { "true" } else { "false" });
+            let _ = handle.set_text_content(Some(if on { "Blood flow on" } else { "Blood flow off" }));
+            if let Some(flow) = dom::qs(&lab.document, "#flow").and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok()) {
+                let _ = flow.style().set_property("display", if on { "" } else { "none" });
+            }
+        });
+    }
+
+    // Keyboard: space listens/pauses, the arrows step through conditions.
+    {
+        let state = Rc::clone(state);
+        let keys = document.clone();
+        let callback = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |event: web_sys::KeyboardEvent| {
+            let tag = event
+                .target()
+                .and_then(|node| node.dyn_into::<web_sys::Element>().ok())
+                .map(|element| element.tag_name())
+                .unwrap_or_default();
+            if matches!(tag.as_str(), "INPUT" | "TEXTAREA" | "SELECT") || event.ctrl_key() || event.meta_key() || event.alt_key() {
+                return;
+            }
+            match event.key().as_str() {
+                " " => {
+                    if tag == "BUTTON" {
+                        return;
+                    }
+                    event.prevent_default();
+                    if let Some(play) = dom::qs(&keys, "#play").and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok()) {
+                        play.click();
+                    }
+                }
+                "ArrowRight" | "ArrowLeft" => {
+                    event.prevent_default();
+                    let delta: i32 = if event.key() == "ArrowRight" { 1 } else { -1 };
+                    let ids: Vec<String> = murmur_core::port::condition_ids()
+                        .ok()
+                        .as_ref()
+                        .and_then(|value| value.as_array())
+                        .map(|items| items.iter().filter_map(|item| item.as_str().map(str::to_string)).collect())
+                        .unwrap_or_default();
+                    if ids.is_empty() {
+                        return;
+                    }
+                    let mut lab = state.borrow_mut();
+                    let current = ids.iter().position(|id| *id == lab.condition).unwrap_or(0) as i32;
+                    let next = (current + delta).rem_euclid(ids.len() as i32) as usize;
+                    let id = ids[next].clone();
+                    lab.apply_condition(&id);
+                }
+                _ => {}
+            }
+        });
+        let _ = document.add_event_listener_with_callback("keydown", callback.as_ref().unchecked_ref());
+        callback.forget();
+    }
 }
 
-/// An element in the SVG namespace — the diagrams are `<svg>`, not `<div>`.
+/// An element in the SVG namespace â€” the diagrams are `<svg>`, not `<div>`.
 fn svg_element(document: &Document, tag: &str) -> Option<web_sys::Element> {
     document.create_element_ns(Some("http://www.w3.org/2000/svg"), tag).ok()
 }
@@ -274,6 +360,78 @@ fn build_maneuvers(state: &Rc<RefCell<Lab>>) {
     }
 }
 
+/// The valve leaflet geometry from the page: two hinge points per valve, the
+/// leaflet length, which way it swings, and whether it has a nub.
+struct ValveSpec {
+    id: &'static str,
+    hinge: [(f64, f64); 2],
+    length: f64,
+    direction: f64,
+    nub: bool,
+}
+
+const VALVES: [ValveSpec; 4] = [
+    ValveSpec { id: "tricuspid", hinge: [(80.0, 228.0), (185.0, 228.0)], length: 52.5, direction: 1.0, nub: true },
+    ValveSpec { id: "mitral", hinge: [(215.0, 228.0), (335.0, 228.0)], length: 60.0, direction: 1.0, nub: true },
+    ValveSpec { id: "pulmonary", hinge: [(33.0, 222.0), (57.0, 222.0)], length: 12.0, direction: -1.0, nub: false },
+    ValveSpec { id: "aortic", hinge: [(358.0, 222.0), (382.0, 222.0)], length: 12.0, direction: -1.0, nub: false },
+];
+
+/// `buildValves()`: two leaflets and their hinge nubs per valve.
+fn build_valves(state: &Rc<RefCell<Lab>>) {
+    let document = state.borrow().document.clone();
+    let Some(root) = dom::qs(&document, "#valves") else {
+        return;
+    };
+    root.set_inner_html("");
+    for valve in VALVES {
+        let Some(group) = svg_element(&document, "g") else {
+            continue;
+        };
+        let _ = group.set_attribute("id", &format!("valve-{}", valve.id));
+        for (index, (x, y)) in valve.hinge.iter().enumerate() {
+            let Some(line) = svg_element(&document, "line") else {
+                continue;
+            };
+            let end = if index == 0 { x + valve.length } else { x - valve.length };
+            let _ = line.set_attribute("x1", &x.to_string());
+            let _ = line.set_attribute("y1", &y.to_string());
+            let _ = line.set_attribute("x2", &end.to_string());
+            let _ = line.set_attribute("y2", &y.to_string());
+            let _ = line.set_attribute("class", "leaflet");
+            let _ = group.append_child(&line);
+            let Some(nub) = svg_element(&document, "circle") else {
+                continue;
+            };
+            let _ = nub.set_attribute("cx", &x.to_string());
+            let _ = nub.set_attribute("cy", &y.to_string());
+            let _ = nub.set_attribute("r", if valve.nub { "4" } else { "2.5" });
+            let _ = nub.set_attribute("class", "nub");
+            let _ = group.append_child(&nub);
+        }
+        let _ = root.append_child(&group);
+    }
+}
+
+/// `setValve(k, ang)`: swings both leaflets about their own hinge.
+fn swing_valves(document: &Document, angles: &[model_api::MurmurValve]) {
+    for valve in VALVES {
+        let Some(state) = angles.iter().find(|state| state.id == valve.id) else {
+            continue;
+        };
+        let Some(group) = dom::qs(document, &format!("#valve-{}", valve.id)) else {
+            continue;
+        };
+        let lines = dom::qsa(document, &format!("#valve-{} line", valve.id));
+        for (index, line) in lines.iter().enumerate() {
+            let (x, y) = valve.hinge[index.min(1)];
+            let signed = if index == 0 { state.angle * valve.direction } else { -state.angle * valve.direction };
+            let _ = line.set_attribute("transform", &format!("rotate({signed:.2} {x} {y})"));
+        }
+        let _ = group;
+    }
+}
+
 impl Lab {
     fn tick(&mut self, now: f64) {
         let dt = ((now - self.last_frame) / 1000.0).clamp(0.0, 0.1);
@@ -304,7 +462,7 @@ impl Lab {
                 &self.site,
                 beat_start,
                 self.hr,
-                1.0,
+                self.speed,
                 self.murmur_level,
                 sample_rate,
             );
@@ -442,7 +600,7 @@ impl Lab {
             cycle - 0.06,
             0.002,
             self.hr,
-            1.0,
+            self.speed,
         ) {
             context.set_stroke_style_str(&dom::css_var(&self.window, "--trace"));
             context.set_line_width(1.6);
@@ -475,12 +633,7 @@ impl Lab {
         if let Some(state) = self.state() {
             dom::set_text(&self.document, "#phaseName", &state.phase);
             dom::set_text(&self.document, "#phaseText", &state.phase_text);
-            for valve in &state.valves {
-                let selector = format!("#valve-{}", valve.id);
-                if dom::exists(&self.document, &selector) {
-                    dom::toggle_class_all(&self.document, &selector, "open", valve.state == "open");
-                }
-            }
+            swing_valves(&self.document, &state.valves);
             for (index, path) in dom::qsa(&self.document, "#jets path").iter().enumerate() {
                 if let Some(jet) = state.jets.get(index) {
                     let _ = path.set_attribute("opacity", &format!("{:.3}", jet.opacity));
@@ -490,8 +643,9 @@ impl Lab {
     }
 
     fn state(&self) -> Option<model_api::MurmurState> {
-        model_api::murmur_state(&self.condition, &self.maneuver, &self.site, self.clock % (60.0 / self.hr), self.hr, 1.0)
+        model_api::murmur_state(&self.condition, &self.maneuver, &self.site, self.clock % (60.0 / self.hr), self.hr, self.speed)
     }
 }
+
 
 

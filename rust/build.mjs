@@ -44,8 +44,15 @@ run(join(wasmBindgenDir, 'wasm-bindgen.exe'), ['--target', 'web', '--out-dir', j
 const pages = readdirSync(repo).filter((name) => name.endsWith('.html'));
 for (const page of pages) {
   const source = readFileSync(join(repo, page), 'utf8');
-  const css = extractStyle(source);
+  let css = extractStyle(source);
   const stylesheet = page.replace(/\.html$/, '.css');
+  if (css.trim().length === 0) {
+    // After the cutover the repository's own page is the built shell: its styles
+    // already live in the sibling stylesheet, so reuse that instead of shipping an
+    // empty file (a <style> block only exists before the first build).
+    const existing = join(repo, stylesheet);
+    if (existsSync(existing)) css = readFileSync(existing, 'utf8');
+  }
   const shell = source
     .replace(/<style[\s\S]*?<\/style>\s*/i, `<link rel="stylesheet" href="${stylesheet}">\n`)
     .replace(/<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?<\/script>/gi, `<script type="module">import init from './pkg/ecg_rx_app.js'; init().catch((error) => console.error('ecg-rx: failed to start', error));</script>\n`);

@@ -7,6 +7,7 @@
 //! Nothing here reads state from JavaScript: the markup is a skeleton of ids,
 //! the app fills it in.
 
+mod audio;
 mod conditions;
 mod dom;
 mod draw;

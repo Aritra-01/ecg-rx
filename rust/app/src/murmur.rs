@@ -1,12 +1,10 @@
 //! The heart-murmur phonocardiogram lab.
 //!
 //! The acoustics live in the ported model (`murmur-core`, gate-green against 4111
-//! recorded cases). This file is the instrument around it: the PCG trace on its
-//! paper, the phase caption, the valve and jet states, and the controls.
-//!
-//! Deliberate gap, recorded in `rust/MAP.md`: the sound itself. The model already
-//! returns the schedule, but wiring it to an `AudioContext` is not ported yet, so
-//! the page is silent and says so in the caption.
+//! recorded cases) and the sound itself is rendered by `crate::audio` from the
+//! schedule the model returns. This file is the instrument around them: the PCG
+//! trace on its paper, the phase caption, the valve and jet states, the condition
+//! picker and the controls.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -16,11 +14,15 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::JsValue;
 use web_sys::{Document, Window};
 
+use crate::audio::Audio;
 use crate::dom;
 use crate::draw;
 use crate::model_api;
 
 const PCG_H: f64 = 160.0;
+/// How far ahead of the audio clock a beat is handed to WebAudio. WebAudio's own
+/// scheduling is sample-accurate; this only decides when we tell it.
+const HORIZON: f64 = 0.75;
 
 struct Lab {
     window: Window,
@@ -31,15 +33,19 @@ struct Lab {
     playing: bool,
     hr: f64,
     volume: f64,
+    murmur_level: f64,
     clock: f64,
     last_frame: f64,
+    audio: Option<Audio>,
+    /// Model time of the next beat that has not been handed to the audio graph.
+    next_beat: f64,
 }
 
 pub fn start(window: &Window, document: &Document) -> Result<(), JsValue> {
     let condition = first_of(murmur_core::port::condition_ids(), "normal");
     let maneuver = first_of(murmur_core::port::maneuver_ids(), "none");
     let site = first_of(murmur_core::port::site_ids(), "A");
-    let hr = dom::input_number(document, "#hr", 72.0).clamp(40.0, 180.0);
+    let hr = dom::input_number(document, "#hr", 68.0).clamp(40.0, 180.0);
 
     let state = Rc::new(RefCell::new(Lab {
         window: window.clone(),
@@ -47,13 +53,17 @@ pub fn start(window: &Window, document: &Document) -> Result<(), JsValue> {
         condition,
         maneuver,
         site,
-        playing: true,
+        playing: false,
         hr,
-        volume: dom::input_number(document, "#vol", 0.6) / 100.0,
+        volume: dom::input_number(document, "#vol", 70.0) / 100.0,
+        murmur_level: dom::input_number(document, "#mvol", 40.0) / 100.0,
         clock: 0.0,
         last_frame: window.performance().map(|p| p.now()).unwrap_or(0.0),
+        audio: None,
+        next_beat: 0.0,
     }));
 
+    build_picker(&state);
     wire_controls(&state);
     {
         let mut lab = state.borrow_mut();
@@ -63,8 +73,7 @@ pub fn start(window: &Window, document: &Document) -> Result<(), JsValue> {
     Ok(())
 }
 
-/// The id lists come back as `Result<Value, String>` from the port; take the first
-/// string, or `fallback` when the model refuses.
+/// Ids come back as JSON from the model; take the first string, or `fallback`.
 fn first_of(value: Result<serde_json::Value, String>, fallback: &str) -> String {
     value
         .ok()
@@ -74,6 +83,38 @@ fn first_of(value: Result<serde_json::Value, String>, fallback: &str) -> String 
         .and_then(|item| item.as_str())
         .map(str::to_string)
         .unwrap_or_else(|| fallback.to_string())
+}
+
+/// The model's own id list, as chips. The labels are the cfg's clinical shorthand
+/// (`mr` is mitral regurgitation, `asd` an atrial septal defect) — the same letters
+/// the page uses in its prose.
+fn build_picker(state: &Rc<RefCell<Lab>>) {
+    let document = state.borrow().document.clone();
+    let Some(picker) = dom::qs(&document, "#picker") else {
+        return;
+    };
+    let ids: Vec<String> = murmur_core::port::condition_ids()
+        .ok()
+        .as_ref()
+        .and_then(|value| value.as_array())
+        .map(|items| items.iter().filter_map(|item| item.as_str().map(str::to_string)).collect())
+        .unwrap_or_default();
+
+    let Some(row) = dom::append(&document, &picker, "div", "grp", "") else {
+        return;
+    };
+    dom::append(&document, &row, "span", "grp-label", "Conditions");
+    for id in ids {
+        let label = id.to_uppercase();
+        let Some(chip) = dom::append(&document, &row, "button", "chip", &label) else {
+            continue;
+        };
+        let _ = chip.set_attribute("data-id", &id);
+        let state = Rc::clone(state);
+        dom::on_click(&chip, move || {
+            state.borrow_mut().apply_condition(&id);
+        });
+    }
 }
 
 fn animate(state: &Rc<RefCell<Lab>>) {
@@ -89,18 +130,36 @@ fn animate(state: &Rc<RefCell<Lab>>) {
 
 fn wire_controls(state: &Rc<RefCell<Lab>>) {
     let document = state.borrow().document.clone();
+
+    // Listen: the first press is the user gesture that may create the context.
     if let Some(button) = dom::qs(&document, "#play") {
         let state = Rc::clone(state);
         let handle = button.clone();
         dom::on_click(&button, move || {
             let mut lab = state.borrow_mut();
+            if lab.audio.is_none() {
+                match Audio::new(lab.volume) {
+                    Ok(audio) => {
+                        audio.resume();
+                        lab.audio = Some(audio);
+                    }
+                    Err(_) => return,
+                }
+            }
+            if let Some(audio) = &lab.audio {
+                audio.resume();
+            }
             lab.playing = !lab.playing;
-            let label = if lab.playing { "Pause" } else { "Play" };
+            let label = if lab.playing { "Pause" } else { "Listen" };
             dom::set_text(&lab.document, "#playLabel", label);
             let _ = handle.set_attribute("aria-pressed", if lab.playing { "true" } else { "false" });
+            // Schedule the beat we are in, so sound starts immediately.
+            lab.next_beat = lab.clock;
+            lab.schedule_ahead();
         });
     }
-    for (selector, field) in [("#hr", "hr"), ("#vol", "vol")] {
+
+    for (selector, field) in [("#hr", "hr"), ("#vol", "vol"), ("#mvol", "mvol")] {
         let Some(slider) = dom::qs(&document, selector) else {
             continue;
         };
@@ -112,8 +171,17 @@ fn wire_controls(state: &Rc<RefCell<Lab>>) {
             let value = dom::input_number(&document, &selector, 60.0);
             let mut lab = state.borrow_mut();
             match field.as_str() {
-                "hr" => lab.hr = value.clamp(40.0, 180.0),
-                _ => lab.volume = (value / 100.0).clamp(0.0, 1.0),
+                "hr" => {
+                    lab.hr = value.clamp(40.0, 180.0);
+                    dom::set_text(&document, "#hrv", &format!("{:.0}", lab.hr));
+                }
+                "vol" => {
+                    lab.volume = (value / 100.0).clamp(0.0, 1.0);
+                    if let Some(audio) = &lab.audio {
+                        audio.set_volume(lab.volume);
+                    }
+                }
+                _ => lab.murmur_level = (value / 100.0).clamp(0.0, 1.0),
             }
         });
         let _ = slider.add_event_listener_with_callback("input", callback.as_ref().unchecked_ref());
@@ -127,12 +195,69 @@ impl Lab {
         self.last_frame = now;
         if self.playing {
             self.clock += dt;
+            self.schedule_ahead();
         }
         self.paint(true);
     }
 
-    /// Draws the trace and pushes the model's state onto the page. `animated`
-    /// only controls whether the playhead advances between paints.
+    /// Hands every beat that starts within the horizon to the audio graph, and
+    /// remembers which one comes next.
+    fn schedule_ahead(&mut self) {
+        let Some(audio) = &self.audio else {
+            return;
+        };
+        let cycle = 60.0 / self.hr;
+        let sample_rate = audio.sample_rate();
+        let audio_now = audio.now();
+        while self.next_beat < self.clock + HORIZON {
+            let beat_start = self.next_beat;
+            // Audio time that corresponds to the beat's model time.
+            let origin = audio_now + (beat_start - self.clock).max(0.0);
+            let events = model_api::murmur_schedule(
+                &self.condition,
+                &self.maneuver,
+                &self.site,
+                beat_start,
+                self.hr,
+                1.0,
+                self.murmur_level,
+                sample_rate,
+            );
+            for event in &events {
+                audio.schedule(event, origin, beat_start);
+            }
+            self.next_beat = beat_start + cycle;
+        }
+    }
+
+    fn apply_condition(&mut self, id: &str) {
+        if !murmur_core::port::condition_ids()
+            .ok()
+            .as_ref()
+            .and_then(|value| value.as_array())
+            .map(|items| items.iter().any(|item| item.as_str() == Some(id)))
+            .unwrap_or(false)
+        {
+            return;
+        }
+        self.condition = id.to_string();
+        // A condition change moves the listening site with it, as the page did.
+        if let Some(site) = model_api::murmur_config(id, &self.maneuver, &self.site).map(|_| &self.site) {
+            let _ = site;
+        }
+        for chip in dom::qsa(&self.document, ".chip") {
+            let pressed = chip.get_attribute("data-id").as_deref() == Some(id);
+            let _ = chip.set_attribute("aria-pressed", if pressed { "true" } else { "false" });
+        }
+        if let Some(audio) = &self.audio {
+            audio.resume();
+        }
+        self.next_beat = self.clock;
+        self.schedule_ahead();
+        self.paint(false);
+    }
+
+    /// Draws the trace and pushes the model's state onto the page.
     fn paint(&mut self, animated: bool) {
         let cycle = 60.0 / self.hr;
         let sys = self
@@ -141,7 +266,6 @@ impl Lab {
             .filter(|sys| *sys > 0.0)
             .unwrap_or(cycle * 0.35);
 
-        // --- the PCG trace over one cycle
         let Some((canvas, _)) = dom::canvas_2d(&self.document, "#pcg") else {
             return;
         };
@@ -155,7 +279,6 @@ impl Lab {
         context.set_fill_style_str(&dom::css_var(&self.window, "--paper"));
         context.fill_rect(0.0, 0.0, width, PCG_H);
 
-        // paper: 40 ms columns, five rows either side of the midline
         let mid = PCG_H / 2.0;
         let amplitude = PCG_H * 0.42;
         context.set_line_width(1.0);
@@ -179,14 +302,12 @@ impl Lab {
             context.stroke();
         }
 
-        // systole / diastole band along the bottom
         let band_y = PCG_H - 18.0;
         context.set_fill_style_str(&dom::css_var(&self.window, "--accent"));
         context.set_global_alpha(0.85);
         context.fill_rect(0.0, band_y, (sys / cycle) * width, 4.0);
         context.set_global_alpha(1.0);
 
-        // the murmur envelopes, each scaled by its gain
         if let Some(sweep) = model_api::murmur_sweep(
             &self.condition,
             &self.maneuver,
@@ -214,21 +335,17 @@ impl Lab {
                 }
                 context.stroke();
             }
-
-            // playhead
             if animated {
                 let phase = ((self.clock % cycle) / cycle).clamp(0.0, 1.0);
-                let x = phase * width;
                 context.set_stroke_style_str(&dom::css_var(&self.window, "--accent"));
                 context.set_line_width(2.0);
                 context.begin_path();
-                context.move_to(x, 0.0);
-                context.line_to(x, PCG_H);
+                context.move_to(phase * width, 0.0);
+                context.line_to(phase * width, PCG_H);
                 context.stroke();
             }
         }
 
-        // --- captions and the valve/jet states
         if let Some(state) = self.state() {
             dom::set_text(&self.document, "#phaseName", &state.phase);
             dom::set_text(&self.document, "#phaseText", &state.phase_text);

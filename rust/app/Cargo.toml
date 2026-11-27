@@ -1,9 +1,9 @@
-[package]
+﻿[package]
 name = "ecg-rx-app"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "ECG RX â€” both cardiology labs, rewritten in Rust for the browser"
+description = "ECG RX Ã¢â‚¬â€ both cardiology labs, rewritten in Rust for the browser"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -73,4 +73,5 @@ path = "../murmur-core"
 opt-level = "s"
 lto = true
 panic = "abort"
+
 

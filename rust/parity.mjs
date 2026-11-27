@@ -1,4 +1,4 @@
-﻿// Captures both labs in headless Chrome over CDP and writes a PNG per state.
+// Captures both labs in headless Chrome over CDP and writes a PNG per state.
 // No dependencies: node + the system Chrome, the same approach qa/verify.mjs uses.
 //
 //   node rust/parity.mjs baseline            -> rust/baseline/<state>.png   (the JS original)
@@ -27,7 +27,7 @@ const STATES = [
   { name: 'ecg-af', page: 'index.html', width: 1440, height: 900, wait: 2500, run: "document.querySelector('#picker .chip[data-id=\"af\"]')?.click()" },
   { name: 'ecg-vf', page: 'index.html', width: 1440, height: 900, wait: 2500, run: "document.querySelector('#picker .chip[data-id=\"vf\"]')?.click()" },
   { name: 'ecg-lead-v1', page: 'index.html', width: 1440, height: 900, wait: 2500, run: "document.querySelector('#leads button[data-l=\"V1\"]')?.click()" },
-  { name: 'murmur-desktop', page: 'heart-murmur-lab.html', width: 1440, height: 900, wait: 2500 },
+  { name: 'murmur-desktop', page: 'heart-murmur-lab.html', width: 1440, height: 900, wait: 2500, run: "document.querySelector('#play')?.click()" },
   { name: 'murmur-mobile', page: 'heart-murmur-lab.html', width: 390, height: 844, wait: 2500 },
 ];
 

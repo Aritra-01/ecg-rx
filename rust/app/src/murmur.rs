@@ -24,6 +24,25 @@ const PCG_H: f64 = 160.0;
 /// scheduling is sample-accurate; this only decides when we tell it.
 const HORIZON: f64 = 0.75;
 
+/// The five auscultation sites, with the page's own coordinates on its 200 × 200
+/// chest drawing (the model carries the weights, the drawing carries the places).
+const SITES: [(&str, &str, &str, f64, f64); 5] = [
+    ("A", "Aortic area", "2nd right intercostal space at the sternal border", 82.0, 52.0),
+    ("P", "Pulmonic area", "2nd left intercostal space at the sternal border", 118.0, 52.0),
+    ("E", "Erb's point", "3rd left intercostal space at the sternal border", 118.0, 76.0),
+    ("T", "Tricuspid area", "4th-5th intercostal space, lower left sternal border", 112.0, 102.0),
+    ("M", "Mitral area (apex)", "5th intercostal space, mid-clavicular line", 148.0, 122.0),
+];
+
+/// The maneuvers the model understands, with the page's captions.
+const MANEUVERS: [(&str, &str, &str); 5] = [
+    ("none", "Resting", "No maneuver: what you hear at rest."),
+    ("insp", "Inspiration", "Breathing in pulls more blood into the right heart."),
+    ("valsalva", "Valsalva / standing", "Straining or standing reduces blood returning to the heart (less preload)."),
+    ("squat", "Squatting", "Squatting raises venous return and systemic resistance."),
+    ("handgrip", "Handgrip", "A sustained fist raises systemic resistance (afterload)."),
+];
+
 struct Lab {
     window: Window,
     document: Document,
@@ -64,9 +83,14 @@ pub fn start(window: &Window, document: &Document) -> Result<(), JsValue> {
     }));
 
     build_picker(&state);
+    build_sites(&state);
+    build_maneuvers(&state);
     wire_controls(&state);
     {
+        let site = state.borrow().site.clone();
         let mut lab = state.borrow_mut();
+        lab.apply_site(&site);
+        lab.build_jets();
         lab.paint(false);
     }
     animate(&state);
@@ -189,6 +213,67 @@ fn wire_controls(state: &Rc<RefCell<Lab>>) {
     }
 }
 
+/// An element in the SVG namespace — the diagrams are `<svg>`, not `<div>`.
+fn svg_element(document: &Document, tag: &str) -> Option<web_sys::Element> {
+    document.create_element_ns(Some("http://www.w3.org/2000/svg"), tag).ok()
+}
+
+/// The stethoscope positions on the chest drawing: one circle per site.
+fn build_sites(state: &Rc<RefCell<Lab>>) {
+    let document = state.borrow().document.clone();
+    let Some(group) = dom::qs(&document, "#sites") else {
+        return;
+    };
+    for (id, name, where_, x, y) in SITES {
+        let Some(circle) = svg_element(&document, "circle") else {
+            continue;
+        };
+        let _ = circle.set_attribute("cx", &x.to_string());
+        let _ = circle.set_attribute("cy", &y.to_string());
+        let _ = circle.set_attribute("r", "7");
+        let _ = circle.set_attribute("class", "site");
+        let _ = circle.set_attribute("data-site", id);
+        let _ = circle.set_attribute("aria-label", name);
+        let _ = circle.set_attribute("role", "button");
+        let _ = circle.set_attribute("data-where", where_);
+        let state = Rc::clone(state);
+        let id = id.to_string();
+        dom::on_click(&circle, move || {
+            state.borrow_mut().apply_site(&id);
+        });
+        let _ = group.append_child(&circle);
+    }
+}
+
+/// The maneuver buttons: the model's ids, the page's captions.
+fn build_maneuvers(state: &Rc<RefCell<Lab>>) {
+    let document = state.borrow().document.clone();
+    let Some(seg) = dom::qs(&document, "#seg") else {
+        return;
+    };
+    for (id, name, why) in MANEUVERS {
+        let Some(button) = dom::append(&document, &seg, "button", "", name) else {
+            continue;
+        };
+        let _ = button.set_attribute("data-id", id);
+        let _ = button.set_attribute("aria-pressed", "false");
+        let state = Rc::clone(state);
+        let id = id.to_string();
+        let why = why.to_string();
+        dom::on_click(&button, move || {
+            let mut lab = state.borrow_mut();
+            lab.maneuver = id.clone();
+            for chip in dom::qsa(&lab.document, "#seg button") {
+                let pressed = chip.get_attribute("data-id").as_deref() == Some(id.as_str());
+                let _ = chip.set_attribute("aria-pressed", if pressed { "true" } else { "false" });
+            }
+            dom::set_text(&lab.document, "#effect", &why);
+            lab.next_beat = lab.clock;
+            lab.schedule_ahead();
+        });
+    }
+}
+
 impl Lab {
     fn tick(&mut self, now: f64) {
         let dt = ((now - self.last_frame) / 1000.0).clamp(0.0, 0.1);
@@ -254,7 +339,48 @@ impl Lab {
         }
         self.next_beat = self.clock;
         self.schedule_ahead();
+        self.build_jets();
         self.paint(false);
+    }
+
+    /// Which stethoscope position is being listened at.
+    fn apply_site(&mut self, id: &str) {
+        self.site = id.to_string();
+        for circle in dom::qsa(&self.document, "#sites [data-site]") {
+            let pressed = circle.get_attribute("data-site").as_deref() == Some(id);
+            let _ = circle.set_attribute("class", if pressed { "site on" } else { "site" });
+        }
+        if let Some((name, where_)) = SITES
+            .iter()
+            .find(|(site, ..)| *site == id)
+            .map(|(_, name, where_, ..)| (*name, *where_))
+        {
+            dom::set_text(&self.document, "#siteName", name);
+            dom::set_text(&self.document, "#siteWhere", where_);
+        }
+        self.next_beat = self.clock;
+        self.schedule_ahead();
+        self.paint(false);
+    }
+
+    /// `buildJets()`: one arrow per abnormal flow path the model reports.
+    fn build_jets(&self) {
+        let Some(group) = dom::qs(&self.document, "#jets") else {
+            return;
+        };
+        group.set_inner_html("");
+        let Some(state) = self.state() else {
+            return;
+        };
+        for jet in &state.jets {
+            let Some(path) = svg_element(&self.document, "path") else {
+                continue;
+            };
+            let _ = path.set_attribute("d", &jet.d);
+            let _ = path.set_attribute("class", "jet");
+            let _ = path.set_attribute("opacity", &format!("{:.3}", jet.opacity));
+            let _ = group.append_child(&path);
+        }
     }
 
     /// Draws the trace and pushes the model's state onto the page.
@@ -355,9 +481,9 @@ impl Lab {
                     dom::toggle_class_all(&self.document, &selector, "open", valve.state == "open");
                 }
             }
-            for jet in &state.jets {
-                if let Some(element) = dom::qs(&self.document, &format!("[data-jet=\"{}\"]", jet.d)) {
-                    set_opacity(&element, jet.opacity);
+            for (index, path) in dom::qsa(&self.document, "#jets path").iter().enumerate() {
+                if let Some(jet) = state.jets.get(index) {
+                    let _ = path.set_attribute("opacity", &format!("{:.3}", jet.opacity));
                 }
             }
         }
@@ -368,8 +494,4 @@ impl Lab {
     }
 }
 
-fn set_opacity(element: &web_sys::Element, opacity: f64) {
-    if let Some(html) = element.dyn_ref::<web_sys::HtmlElement>() {
-        let _ = html.style().set_property("opacity", &format!("{opacity:.3}"));
-    }
-}
+

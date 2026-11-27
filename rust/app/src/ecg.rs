@@ -29,6 +29,23 @@ const STEP: f64 = 1.0 / 250.0;
 /// `LOOP` in the source: the rhythm generator's table is 240 s long.
 const LOOP: f64 = 240.0;
 
+/// The rhythm's events, parsed once per condition so the glow can binary-search
+/// them every frame instead of re-reading JSON.
+#[derive(Default)]
+struct RhythmCache {
+    atrial: Vec<(f64, f64)>,
+    ventricular: Vec<(f64, f64, f64, String)>,
+}
+
+/// `pulse(dt, dur)` from the page: a lamp lights when an impulse passes.
+fn pulse(dt: f64, dur: f64) -> f64 {
+    if (0.0..dur).contains(&dt) {
+        1.0 - 0.6 * dt / dur
+    } else {
+        0.0
+    }
+}
+
 struct Lab {
     window: Window,
     document: Document,
@@ -43,6 +60,7 @@ struct Lab {
     mon_last_t: f64,
     mon_px: Option<f64>,
     mon_py: f64,
+    rhythm: RhythmCache,
 }
 
 pub fn start(window: &Window, document: &Document) -> Result<(), JsValue> {
@@ -65,6 +83,7 @@ pub fn start(window: &Window, document: &Document) -> Result<(), JsValue> {
         mon_last_t: 0.0,
         mon_px: None,
         mon_py: 0.0,
+        rhythm: RhythmCache::default(),
     }));
 
     {
@@ -201,6 +220,93 @@ impl Lab {
             }
             self.draw_monitor();
         }
+        self.update_diag();
+    }
+
+    /// `updateDiag(t)`: the conduction diagram's lamps follow the rhythm's own
+    /// events — the SA node fires, the AV node pauses, the bundle branches light
+    /// as the impulse arrives, and the flutter/re-entry dots orbit.
+    fn update_diag(&self) {
+        let Some(condition) = conditions::get(&self.condition) else {
+            return;
+        };
+        let flag = |key: &str| condition.diag.iter().any(|(name, _)| *name == key);
+        let block_at = condition
+            .diag
+            .iter()
+            .find(|(name, _)| *name == "blockAt")
+            .map(|(_, value)| *value);
+        let t = self.sim_t;
+        let (mut atr, mut sa, mut av, mut his, mut ven, mut blk, mut ect, mut acc) =
+            (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+
+        for (time, conducted) in &self.rhythm.atrial {
+            if *time < t - 0.5 || *time > t {
+                continue;
+            }
+            let dt = t - time;
+            atr = atr.max(pulse(dt, 0.12));
+            sa = sa.max(pulse(dt, 0.07));
+            if *conducted == 0.0 && block_at.is_some() {
+                blk = blk.max(pulse(dt - 0.13, 0.22));
+            }
+        }
+        for (t0, pr, _qt, kind) in &self.rhythm.ventricular {
+            if *t0 < t - 0.5 || *t0 > t + 0.4 {
+                continue;
+            }
+            let dt = t - t0;
+            if kind == "n" {
+                if *pr > 0.0 {
+                    if dt >= -pr + 0.09 && dt < 0.01 {
+                        av = av.max(0.85);
+                    }
+                } else {
+                    av = av.max(pulse(dt + 0.05, 0.06));
+                }
+                his = his.max(pulse(dt + 0.015, 0.06));
+                if flag("acc") {
+                    acc = acc.max(pulse(dt + 0.01, 0.07));
+                }
+            } else {
+                ect = ect.max(pulse(dt + 0.01, 0.1));
+            }
+            ven = ven.max(pulse(dt, 0.14));
+        }
+
+        let quiet = flag("af") || flag("fl");
+        set_glow(&self.document, "#gAtr", if quiet { 0.0 } else { atr * 0.55 });
+        set_glow(&self.document, "#gTract", if quiet { 0.0 } else { atr * 0.9 });
+        set_glow(&self.document, "#gSA", if quiet { 0.0 } else { sa });
+        set_glow(&self.document, "#gAV", av);
+        set_glow(&self.document, "#gHis", his);
+        set_glow(&self.document, "#gRB", if flag("xrb") { 0.0 } else { his });
+        set_glow(&self.document, "#gLB", if flag("xlb") { 0.0 } else { his });
+        set_glow(&self.document, "#gVen", if flag("vf") { 0.0 } else { ven * 0.55 });
+        set_glow(&self.document, "#gEct", ect);
+        set_glow(&self.document, "#gAcc", acc);
+        set_glow(&self.document, "#gBlockAV", if block_at == Some("av") { blk } else { 0.0 });
+        set_glow(&self.document, "#gBlockHis", if block_at == Some("his") { blk } else { 0.0 });
+
+        if flag("fl") {
+            let angle = 2.0 * std::f64::consts::PI * t / 0.2;
+            orbit(&self.document, "#flDot", 98.0 + 24.0 * angle.cos(), 84.0 + 24.0 * angle.sin());
+            set_glow(&self.document, "#gAtr", 0.15);
+        }
+        if flag("re") {
+            let angle = 2.0 * std::f64::consts::PI * t / (60.0 / 180.0);
+            orbit(&self.document, "#reDot", 150.0 + 16.0 * angle.cos(), 128.0 + 16.0 * angle.sin());
+        }
+        for (selector, rate, factor) in [("#afDots", 23.0, 0.9), ("#vfDots", 17.0, 0.85)] {
+            let lit = if selector == "#afDots" { flag("af") } else { flag("vf") };
+            if !lit {
+                continue;
+            }
+            for (index, circle) in dom::qsa(&self.document, &format!("{selector} circle")).iter().enumerate() {
+                let wobble = (t * (rate + index as f64 * 3.7) + index as f64 * 1.9).sin();
+                set_opacity(circle, (0.5 + 0.5 * wobble) * factor);
+            }
+        }
     }
 
     /// `drawMon()`: extend the trace to now, wrap at the window edge, and erase a
@@ -283,6 +389,7 @@ impl Lab {
             return;
         };
         self.condition = condition.id.to_string();
+        self.rhythm = parse_rhythm(condition.id);
         dom::set_text(&self.document, "#monTitle", condition.name);
         for chip in dom::qsa(&self.document, ".chip") {
             let pressed = chip.get_attribute("data-id").as_deref() == Some(condition.id);
@@ -459,6 +566,53 @@ impl Lab {
                 context.fill_text(lead, x0 + 1.5 * pxmm, baseline - 11.0 * pxmm).ok();
             }
         }
+    }
+}
+
+/// The rhythm's events, read once from the model's `rhythm()` table.
+fn parse_rhythm(condition: &str) -> RhythmCache {
+    let json = model_api::rhythm_json(condition);
+    let mut cache = RhythmCache::default();
+    if let Some(items) = json.get("atrial").and_then(|value| value.as_array()) {
+        for item in items {
+            cache.atrial.push((
+                item.get("t").and_then(|value| value.as_f64()).unwrap_or(0.0),
+                item.get("c").and_then(|value| value.as_f64()).unwrap_or(1.0),
+            ));
+        }
+    }
+    if let Some(items) = json.get("ventricular").and_then(|value| value.as_array()) {
+        for item in items {
+            cache.ventricular.push((
+                item.get("t0").and_then(|value| value.as_f64()).unwrap_or(0.0),
+                item.get("pr").and_then(|value| value.as_f64()).unwrap_or(0.0),
+                item.get("qt").and_then(|value| value.as_f64()).unwrap_or(0.0),
+                item.get("kind").and_then(|value| value.as_str()).unwrap_or("n").to_string(),
+            ));
+        }
+    }
+    cache
+}
+
+/// Sets one lamp's opacity, as the page's `set()` helper did.
+fn set_glow(document: &Document, selector: &str, value: f64) {
+    if let Some(element) = dom::qs(document, selector) {
+        set_opacity(&element, value.clamp(0.0, 1.0));
+    }
+}
+
+/// Sets one element's opacity. The lamps are SVG `<g>` / `<circle>`, which are not
+/// `HtmlElement`s — casting to one silently does nothing — so the style is written
+/// through the `style` attribute, which both HTML and SVG accept.
+fn set_opacity(element: &web_sys::Element, value: f64) {
+    let _ = element.set_attribute("style", &format!("opacity:{value:.2}"));
+}
+
+/// Moves a dot around the diagram (`#flDot`, `#reDot`).
+fn orbit(document: &Document, selector: &str, x: f64, y: f64) {
+    if let Some(dot) = dom::qs(document, selector) {
+        let _ = dot.set_attribute("cx", &format!("{x:.2}"));
+        let _ = dot.set_attribute("cy", &format!("{y:.2}"));
     }
 }
 

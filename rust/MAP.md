@@ -67,3 +67,26 @@ Not ported yet, in priority order:
 
 Everything else — including the recorded-behaviour equality that the ports guarantee — is in place.
 The original site is at tag `pre-rust-port`; `git reset --hard pre-rust-port` restores it.
+
+## Progress after the first delivery (2026-11-27)
+
+Closed since the cutover:
+
+- **Murmur audio.** `rust/app/src/audio.rs` builds the page's own graph (compressor, master gain,
+  two seconds of white noise) and renders `MurmurEvent`s: thump partials with their pitch droop,
+  clicks, and the murmur band with its envelope. Nothing runs before the Listen gesture. The
+  mitigation: the mitral rumble's amplitude modulation is not applied — it needs an LFO wired into
+  a gain parameter, which web-sys does not expose.
+- **Murmur selectors.** 14 condition chips, the five maneuver buttons with their explanations, the
+  five auscultation sites at the page's own chest coordinates, and jet arrows rebuilt from the
+  model's flow paths.
+- **ECG conduction glow.** `updateDiag` ported: lamp opacity from the rhythm events, flutter and
+  re-entry dots orbiting, AF/VF dot fields breathing. Measured with `rust/diag-probe.mjs`:
+  SA 0.45, AV 0.85, His/RB 0.64, ventricle 0.50, atrium 0.37.
+- **Build fix.** `build.mjs` no longer writes an empty stylesheet once a page is the built shell.
+
+Still open:
+
+1. **ECG beat-anatomy strip** (`#beatCv`) and the auto-tour.
+2. **Murmur valve leaflets** (`#valves` geometry) — the `VALVES` handle table is still page data.
+3. **Murmur info panel** (`#info` prose) and the per-site loudness line.

@@ -78,8 +78,12 @@ impl Audio {
             MurmurEvent::Thump { time, dur, partials, tone, noise, stop } => {
                 let when = origin + (time - model_now);
                 for partial in partials {
-                    let at = when + partial.start;
-                    self.tone(at, partial.freq, *dur, partial.gain, tone);
+                    // `partial.start` is NOT a time: the port serialises the
+                    // oscillator's initial frequency there (`freq * 1.25`, exactly what
+                    // the page passed to setValueAtTime). Treating it as a delay is what
+                    // scheduled every thump 73–325 s into the future and made the lab
+                    // silent; `tone()` applies the 1.25× droop itself.
+                    self.tone(when, partial.freq, *dur, partial.gain, tone);
                 }
                 self.noise_burst(when, *dur, noise);
                 let _ = stop;

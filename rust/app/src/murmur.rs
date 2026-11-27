@@ -1,4 +1,4 @@
-﻿//! The heart-murmur phonocardiogram lab.
+//! The heart-murmur phonocardiogram lab.
 //!
 //! The acoustics live in the ported model (`murmur-core`, gate-green against 4111
 //! recorded cases) and the sound itself is rendered by `crate::audio` from the
@@ -110,6 +110,15 @@ fn first_of(value: Result<serde_json::Value, String>, fallback: &str) -> String 
         .and_then(|item| item.as_str())
         .map(str::to_string)
         .unwrap_or_else(|| fallback.to_string())
+}
+
+/// The model time an event belongs to, for horizon filtering.
+fn event_time(event: &model_api::MurmurEvent) -> f64 {
+    match event {
+        model_api::MurmurEvent::Thump { time, .. } => *time,
+        model_api::MurmurEvent::Click { time, .. } => *time,
+        model_api::MurmurEvent::Murmur { start, .. } => *start,
+    }
 }
 
 /// The model's own id list, as chips. The labels are the cfg's clinical shorthand
@@ -443,8 +452,12 @@ impl Lab {
         self.paint(true);
     }
 
-    /// Hands every beat that starts within the horizon to the audio graph, and
-    /// remembers which one comes next.
+    /// Hands the next beat to the audio graph, one cycle at a time.
+    ///
+    /// `schedule()` answers with events across its whole rhythm table, not just the
+    /// requested cycle: queue them all and the first sound arrives minutes later
+    /// (measured: 73 s to 325 s ahead of the audio clock, i.e. silence). Only the
+    /// events inside the requested cycle are scheduled here.
     fn schedule_ahead(&mut self) {
         let Some(audio) = &self.audio else {
             return;
@@ -467,6 +480,10 @@ impl Lab {
                 sample_rate,
             );
             for event in &events {
+                let at = event_time(event);
+                if at < beat_start - 0.001 || at >= beat_start + cycle {
+                    continue;
+                }
                 audio.schedule(event, origin, beat_start);
             }
             self.next_beat = beat_start + cycle;
